@@ -1,0 +1,18 @@
+# Dependencies & environment secrets
+node_modules/
+.env
+.env.local
+
+# Distribution archives, bundled binaries & backups
+bin/*.exe
+dist_archive/
+*.zip
+*.log
+*.bak*
+
+# Runtime temp files
+data/*.tmp
+
+# OS / Editor
+.DS_Store
+Thumbs.db

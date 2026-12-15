@@ -1,0 +1,500 @@
+// ----------------------------------------------------
+// 1. Game Marks, Wind Telemetry, Bridges & Course Map
+// ----------------------------------------------------
+const PLUS_MARKS = {
+  rc:    { lat: 37.560687, lon: 126.882312, title: '🚢 RC 본부선 (Start/Finish)', color: '#38bdf8' },
+  pin:   { lat: 37.559262, lon: 126.880828, title: '📍 End Mark (Start/Finish)', color: '#ef4444' },
+  mark1: { lat: 37.562912, lon: 126.878141, title: '🚩 Mark 1 (풍상)', color: '#fbbf24' },
+  mark2: { lat: 37.562387, lon: 126.877828, title: '🚩 Mark 2 (리치/오프셋)', color: '#fbbf24' },
+  mark4: { lat: 37.558862, lon: 126.885047, title: '🚩 Mark 4 (풍하 게이트)', color: '#a855f7' }
+};
+
+let BASE_WIND_FROM = 317.0;
+let BASE_WIND_SPEED = 25.0;
+let TRUE_WIND_FROM = 317.0;
+let TRUE_WIND_SPEED = 25.0;
+
+function getBeaufortScale(kts) {
+  if (kts < 1.0) return '0등급 무풍 (Calm)';
+  if (kts <= 3.4) return '1등급 지풍 (Light Air)';
+  if (kts <= 6.5) return '2등급 경풍 (Light Breeze)';
+  if (kts <= 10.5) return '3등급 연풍 (Gentle Breeze)';
+  if (kts <= 16.5) return '4등급 화풍 (Moderate Breeze)';
+  if (kts <= 21.5) return '5등급 질풍 (Fresh Breeze)';
+  if (kts <= 27.0) return '6등급 웅풍 (Strong Breeze)';
+  return '7등급 강풍 (Near Gale)';
+}
+
+function getCompassCardinal(deg) {
+  const dirs = [
+    '북풍 N', '북북동 NNE', '북동 NE', '동북동 ENE', '동풍 E', '동남동 ESE', '남동 SE', '남남동 SSE',
+    '남풍 S', '남남서 SSW', '남서 SW', '서남서 WSW', '서풍 W', '서북서 WNW', '북서 NW', '북북서 NNW'
+  ];
+  return dirs[Math.round(deg / 22.5) % 16];
+}
+
+function updateWindHudDisplay() {
+  const windDisp = document.getElementById('windDisplay');
+  if (windDisp) {
+    windDisp.textContent = `${Math.round(TRUE_WIND_FROM)}° ${TRUE_WIND_SPEED.toFixed(1)}k`;
+  }
+  const hudSpeed = document.getElementById('hudWindSpeed');
+  if (hudSpeed) hudSpeed.textContent = TRUE_WIND_SPEED.toFixed(1);
+
+  const hudBeaufort = document.getElementById('hudWindBeaufort');
+  if (hudBeaufort) hudBeaufort.textContent = getBeaufortScale(TRUE_WIND_SPEED);
+
+  const hudFromDeg = document.getElementById('hudWindFromDeg');
+  if (hudFromDeg) hudFromDeg.textContent = `${Math.round(TRUE_WIND_FROM)}°`;
+
+  const hudCompassStr = document.getElementById('hudWindCompassStr');
+  if (hudCompassStr) hudCompassStr.textContent = `(${getCompassCardinal(TRUE_WIND_FROM)})`;
+
+  const hudShiftBadge = document.getElementById('hudWindShiftBadge');
+  if (hudShiftBadge) {
+    hudShiftBadge.textContent = `M1 ➔ 스타트 정렬 (${Math.round(BASE_WIND_FROM)}°)`;
+  }
+
+  const arrow = document.getElementById('windCompassArrow');
+  if (arrow) {
+    arrow.style.transform = `rotate(${TRUE_WIND_FROM}deg)`;
+  }
+
+  const windMini = document.getElementById('windMiniSummary');
+  if (windMini) {
+    windMini.textContent = `${Math.round(TRUE_WIND_FROM)}° ${TRUE_WIND_SPEED.toFixed(1)}k`;
+  }
+}
+
+function recomputeWindVectors() {
+  const pin = PLUS_MARKS.pin;
+  const rc = PLUS_MARKS.rc;
+  const m1 = PLUS_MARKS.mark1;
+  if (!pin || !rc || !m1) return;
+  const startCenterLat = (pin.lat + rc.lat) / 2;
+  const startCenterLon = (pin.lon + rc.lon) / 2;
+  const cosLat = Math.cos(startCenterLat * Math.PI / 180) || 0.7927;
+  const dEastM = (m1.lon - startCenterLon) * 111000 * cosLat;
+  const dNorthM = (m1.lat - startCenterLat) * 111000;
+  BASE_WIND_FROM = (Math.atan2(dEastM, dNorthM) * 180 / Math.PI + 360) % 360;
+  TRUE_WIND_FROM = BASE_WIND_FROM;
+  updateWindHudDisplay();
+}
+
+function cycleWindSpeed() {
+  if (!isLocalAdmin) return;
+  const speeds = [6.0, 9.0, 12.0, 15.0, 18.0, 21.0, 25.0];
+  const curIdx = speeds.findIndex(s => Math.abs(s - BASE_WIND_SPEED) < 1.0);
+  const nextSpeed = speeds[(curIdx + 1) % speeds.length];
+  BASE_WIND_SPEED = nextSpeed;
+  TRUE_WIND_SPEED = nextSpeed;
+  updateWindHudDisplay();
+
+  fetch('/api/game/wind', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ speedKnots: nextSpeed })
+  }).catch(() => {});
+}
+
+function updateBigClock() {
+  const el = document.getElementById('bigClockDisplay');
+  if (!el) return;
+  const now = new Date();
+  const yyyy = now.getFullYear();
+  const mm = String(now.getMonth() + 1).padStart(2, '0');
+  const dd = String(now.getDate()).padStart(2, '0');
+  const hh = String(now.getHours()).padStart(2, '0');
+  const min = String(now.getMinutes()).padStart(2, '0');
+  const ss = String(now.getSeconds()).padStart(2, '0');
+  el.textContent = `${yyyy}/${mm}/${dd} ${hh}:${min}:${ss}`;
+}
+setInterval(updateBigClock, 1000);
+updateBigClock();
+
+// Initialize Leaflet Map (Han River Nanji Race Area)
+const map = L.map('map', {
+  center: [37.5608, 126.8815],
+  zoom: 16,
+  zoomControl: false,
+  attributionControl: false
+});
+
+// Dedicated Bridge Deck Pane strictly ABOVE boats/buses (markerPane: 600) and BELOW tooltips/popups (650/700)
+const bridgeDeckPane = map.createPane('bridgeDeckPane');
+bridgeDeckPane.style.zIndex = 640;
+bridgeDeckPane.style.pointerEvents = 'none';
+
+const HAN_RIVER_BRIDGES = [
+  {
+    name: '가양대교',
+    polygon: [
+      [37.5622606, 126.8557362], [37.5622519, 126.8557555], [37.5621914, 126.8558906],
+      [37.5633433, 126.8566495], [37.5644209, 126.8574901], [37.5666218, 126.8591531],
+      [37.5669417, 126.8593867], [37.5669802, 126.8595506], [37.5677547, 126.8601029],
+      [37.5705086, 126.8620968], [37.5729086, 126.8638961], [37.5736927, 126.8645030],
+      [37.5738763, 126.8647733], [37.5739273, 126.8650222], [37.5740668, 126.8646789],
+      [37.5755192, 126.8657432], [37.5759469, 126.8661479], [37.5758699, 126.8662147],
+      [37.5761312, 126.8664802], [37.5762707, 126.8662270], [37.5756176, 126.8655833],
+      [37.5744986, 126.8647250], [37.5733421, 126.8637165], [37.5717816, 126.8625638],
+      [37.5700979, 126.8613461], [37.5673301, 126.8592537], [37.5671781, 126.8590997],
+      [37.5670222, 126.8591846], [37.5663214, 126.8586696], [37.5638348, 126.8568733],
+      [37.5622606, 126.8557362]
+    ],
+    centerline: [
+      [37.56223, 126.85581], [37.56695, 126.85928], [37.57030, 126.86172],
+      [37.57350, 126.86410], [37.57615, 126.86635]
+    ],
+    labelPos: [37.5685, 126.8604]
+  },
+  {
+    name: '월드컵대교',
+    polygon: [
+      [37.5491248, 126.8817905], [37.5491222, 126.8818671], [37.5491134, 126.8821309],
+      [37.5491156, 126.8821912], [37.5491214, 126.8823499], [37.5493127, 126.8822670],
+      [37.5495048, 126.8822257], [37.5496716, 126.8822509], [37.5507162, 126.8826930],
+      [37.5512674, 126.8828689], [37.5521979, 126.8833492], [37.5527370, 126.8836261],
+      [37.5527824, 126.8836526], [37.5527835, 126.8836870], [37.5527838, 126.8837262],
+      [37.5534616, 126.8840741], [37.5592642, 126.8869849], [37.5598145, 126.8873536],
+      [37.5598364, 126.8873106], [37.5598687, 126.8872521], [37.5598844, 126.8872078],
+      [37.5598988, 126.8871673], [37.5599133, 126.8871301], [37.5599267, 126.8870957],
+      [37.5599443, 126.8870427], [37.5599634, 126.8869854], [37.5590934, 126.8865110],
+      [37.5550795, 126.8845185], [37.5528874, 126.8833468], [37.5519245, 126.8828640],
+      [37.5508352, 126.8823319], [37.5497937, 126.8819204], [37.5491248, 126.8817905]
+    ],
+    centerline: [
+      [37.54912, 126.88205], [37.55045, 126.88243], [37.55281, 126.88358],
+      [37.55457, 126.88453], [37.55877, 126.88666], [37.55987, 126.88720]
+    ],
+    labelPos: [37.5556, 126.8850],
+    pylonPos: [37.5550, 126.8847]
+  },
+  {
+    name: '성산대교',
+    polygon: [
+      [37.5463646, 126.8875704], [37.5462855, 126.8878060], [37.5471124, 126.8882554],
+      [37.5474288, 126.8884400], [37.5473233, 126.8886846], [37.5478245, 126.8888070],
+      [37.5485502, 126.8892556], [37.5496098, 126.8898507], [37.5532648, 126.8920591],
+      [37.5561643, 126.8937994], [37.5568046, 126.8943250], [37.5569002, 126.8942376],
+      [37.5573146, 126.8944635], [37.5579994, 126.8948582], [37.5581111, 126.8945263],
+      [37.5574342, 126.8941346], [37.5573820, 126.8941126], [37.5573737, 126.8939471],
+      [37.5571493, 126.8938872], [37.5568312, 126.8938414], [37.5533877, 126.8917780],
+      [37.5508492, 126.8902593], [37.5492091, 126.8892666], [37.5481569, 126.8886016],
+      [37.5477775, 126.8883293], [37.5475657, 126.8880879], [37.5474052, 126.8882314],
+      [37.5463646, 126.8875704]
+    ],
+    centerline: [
+      [37.54632, 126.88769], [37.54940, 126.88956], [37.55332, 126.89192],
+      [37.55700, 126.89410], [37.55805, 126.89469]
+    ],
+    labelPos: [37.5524, 126.8913]
+  }
+];
+
+function renderHanRiverBridges() {
+  HAN_RIVER_BRIDGES.forEach(bridge => {
+    L.polygon(bridge.polygon, {
+      pane: 'bridgeDeckPane',
+      interactive: false,
+      stroke: true,
+      color: 'rgba(2, 6, 23, 0.55)',
+      weight: 6,
+      fill: false
+    }).addTo(map);
+
+    L.polygon(bridge.polygon, {
+      pane: 'bridgeDeckPane',
+      interactive: false,
+      color: '#cbd5e1',
+      weight: 1.4,
+      opacity: 0.85,
+      fillColor: '#475569',
+      fillOpacity: 1.0
+    }).addTo(map);
+
+    if (bridge.centerline && bridge.centerline.length >= 2) {
+      L.polyline(bridge.centerline, {
+        pane: 'bridgeDeckPane',
+        interactive: false,
+        color: '#fbbf24',
+        weight: 1.4,
+        opacity: 0.85,
+        dashArray: '8, 6'
+      }).addTo(map);
+    }
+
+    if (bridge.pylonPos) {
+      L.marker(bridge.pylonPos, {
+        pane: 'bridgeDeckPane',
+        interactive: false,
+        icon: L.divIcon({
+          className: 'bridge-deck-label',
+          iconSize: [18, 18],
+          iconAnchor: [9, 9],
+          html: '<div style="width:14px;height:14px;transform:rotate(45deg);background:#e2e8f0;border:2px solid #0f172a;box-shadow:0 0 8px rgba(0,0,0,0.8);"></div>'
+        })
+      }).addTo(map);
+    }
+
+    if (bridge.labelPos) {
+      L.marker(bridge.labelPos, {
+        pane: 'bridgeDeckPane',
+        interactive: false,
+        icon: L.divIcon({
+          className: 'bridge-deck-label',
+          iconSize: [90, 22],
+          iconAnchor: [45, 11],
+          html: `<div class="px-2 py-0.5 rounded-full text-[10px] font-black text-slate-100 border border-slate-300/60 shadow-lg whitespace-nowrap text-center overlay-text-shadow" style="background: rgba(2, 6, 23, 0.28); backdrop-filter: blur(2px);">🌉 ${bridge.name}</div>`
+        })
+      }).addTo(map);
+    }
+  });
+}
+
+renderHanRiverBridges();
+
+// Base Tile Layers & Mode Switcher
+const satelliteLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+  maxZoom: 19,
+  attribution: 'Tiles &copy; Esri'
+}).addTo(map);
+
+const osmLayer = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  maxZoom: 19,
+  attribution: '&copy; OpenStreetMap contributors'
+});
+
+const layerControl = L.control.layers({
+  '🛰️ 항공 위성뷰 (기본)': satelliteLayer,
+  '🗺️ 일반 지도뷰': osmLayer
+}, null, { position: 'bottomleft', collapsed: false }).addTo(map);
+
+let currentMapMode = 'satellite';
+try {
+  const savedMode = localStorage.getItem('yacht_game_map_mode');
+  if (savedMode === 'osm' || savedMode === 'satellite') currentMapMode = savedMode;
+} catch (_) {}
+
+function syncLeafletLayerControlRadio() {
+  try {
+    const container = layerControl ? layerControl.getContainer() : null;
+    if (!container) return;
+    container.querySelectorAll('input[type="radio"]').forEach(input => {
+      const parentLabel = input.closest('label');
+      const text = parentLabel ? parentLabel.textContent : '';
+      if (currentMapMode === 'satellite' && text.includes('위성')) input.checked = true;
+      else if (currentMapMode === 'osm' && text.includes('일반')) input.checked = true;
+    });
+  } catch (_) {}
+}
+
+function updateMapModeUI() {
+  const isSat = (currentMapMode === 'satellite');
+  const pairs = [
+    ['mapModeToggleLabel', 'mapModeToggleIcon'],
+    ['floatingMapModeLabel', 'floatingMapModeIcon'],
+    ['mNavMapModeLabel', 'mNavMapModeIcon']
+  ];
+  pairs.forEach(([lId, iId]) => {
+    const lEl = document.getElementById(lId);
+    const iEl = document.getElementById(iId);
+    if (lEl) lEl.textContent = isSat ? '위성뷰' : '일반 지도';
+    if (iEl) iEl.className = isSat ? 'fa-solid fa-satellite text-cyan-400 text-xs' : 'fa-solid fa-map text-emerald-400 text-xs';
+  });
+  syncLeafletLayerControlRadio();
+}
+
+function toggleMapMode(targetMode) {
+  currentMapMode = targetMode || (currentMapMode === 'satellite' ? 'osm' : 'satellite');
+  if (currentMapMode === 'satellite') {
+    if (map.hasLayer(osmLayer)) map.removeLayer(osmLayer);
+    if (!map.hasLayer(satelliteLayer)) map.addLayer(satelliteLayer);
+  } else {
+    if (map.hasLayer(satelliteLayer)) map.removeLayer(satelliteLayer);
+    if (!map.hasLayer(osmLayer)) map.addLayer(osmLayer);
+  }
+  try { localStorage.setItem('yacht_game_map_mode', currentMapMode); } catch (_) {}
+  updateMapModeUI();
+}
+
+map.on('baselayerchange', (e) => {
+  currentMapMode = (e.name && e.name.includes('위성')) ? 'satellite' : 'osm';
+  try { localStorage.setItem('yacht_game_map_mode', currentMapMode); } catch (_) {}
+  updateMapModeUI();
+});
+
+if (currentMapMode === 'osm') {
+  if (map.hasLayer(satelliteLayer)) map.removeLayer(satelliteLayer);
+  if (!map.hasLayer(osmLayer)) map.addLayer(osmLayer);
+}
+updateMapModeUI();
+
+// Fixed Buoy Marks, Start/Finish Gate, Course Guide & Shore Hazard Zones
+let markMarkers = {};
+let finishLinePolyline = null;
+let courseGuidePolyline = null;
+let landHazardLayers = [];
+
+function isMarkDraggable() {
+  if (typeof isLocalAdmin !== 'undefined' && !isLocalAdmin) return false;
+  if (typeof currentGameStatus !== 'undefined' && (currentGameStatus === 'COUNTDOWN_30S' || currentGameStatus === 'RACING')) return false;
+  return true;
+}
+
+function updateMarksDraggableState() {
+  const canDrag = isMarkDraggable();
+  Object.keys(markMarkers).forEach(id => {
+    const marker = markMarkers[id];
+    if (!marker) return;
+    if (marker.dragging) {
+      if (canDrag) marker.dragging.enable();
+      else marker.dragging.disable();
+    }
+    const el = marker.getElement();
+    if (el) {
+      const containerDiv = el.querySelector('div');
+      if (containerDiv) {
+        const markTitle = (PLUS_MARKS[id] && PLUS_MARKS[id].title) || id.toUpperCase();
+        containerDiv.classList.toggle('cursor-grab', canDrag);
+        containerDiv.classList.toggle('cursor-default', !canDrag);
+        containerDiv.title = canDrag
+          ? `마우스로 드래그하여 ${markTitle} 위치를 이동할 수 있습니다`
+          : `${markTitle} (대기/정지 상태의 로컬 PC에서만 이동 가능)`;
+      }
+    }
+  });
+}
+
+function updateFixedMark(id, lat, lon, title, color) {
+  const canDrag = isMarkDraggable();
+  const cursorClass = canDrag ? 'cursor-grab active:cursor-grabbing' : 'cursor-default';
+  const iconHtml = `
+    <div class="flex flex-col items-center justify-end ${cursorClass} select-none" style="width: 140px; height: 75px; transform: translate3d(0,0,0); pointer-events: auto;">
+      <div class="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-slate-950/25 border-2 text-white shadow-2xl whitespace-nowrap flex items-center space-x-1 mb-1 backdrop-blur-[2px] overlay-text-shadow" style="background-color: rgba(2, 6, 23, 0.25); border-color:${color}; box-shadow: 0 0 12px ${color}80;">
+        <span>${title}</span>
+      </div>
+      <div class="relative flex items-center justify-center">
+        <svg width="22" height="32" viewBox="0 0 24 34" fill="none" xmlns="http://www.w3.org/2000/svg" style="filter: drop-shadow(0 2px 6px rgba(0,0,0,0.85));">
+          <path d="M12 0C5.37 0 0 5.37 0 12C0 21 12 34 12 34C12 34 24 21 24 12C24 5.37 18.63 0 12 0Z" fill="${color}"/>
+          <circle cx="12" cy="12" r="7.5" fill="#0f172a" stroke="#ffffff" stroke-width="1.5"/>
+          <circle cx="12" cy="12" r="3.5" fill="${color}"/>
+          <line x1="12" y1="4" x2="12" y2="0" stroke="#ffffff" stroke-width="1.5"/>
+        </svg>
+        <span class="absolute -bottom-1 w-3 h-3 rounded-full animate-ping opacity-75" style="background-color: ${color};"></span>
+        <span class="absolute -bottom-0.5 w-1.5 h-1.5 rounded-full" style="background-color: #ffffff;"></span>
+      </div>
+    </div>
+  `;
+
+  if (!markMarkers[id]) {
+    const icon = L.divIcon({ html: iconHtml, className: '', iconSize: [140, 75], iconAnchor: [70, 75] });
+    const marker = L.marker([lat, lon], { icon, draggable: canDrag, zIndexOffset: 800 }).addTo(map);
+    marker.on('dragend', () => {
+      if (!isMarkDraggable()) return;
+      const pos = marker.getLatLng();
+      if (PLUS_MARKS[id]) {
+        PLUS_MARKS[id].lat = pos.lat;
+        PLUS_MARKS[id].lon = pos.lng;
+      }
+      recomputeWindVectors();
+      renderMarks(PLUS_MARKS);
+      drawGameCourseGuideLine();
+      fetch('/api/marks', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ markKey: id, lat: pos.lat, lon: pos.lng })
+      }).catch(() => {});
+    });
+    markMarkers[id] = marker;
+  } else {
+    markMarkers[id].setLatLng([lat, lon]);
+    if (markMarkers[id].dragging) {
+      if (canDrag) markMarkers[id].dragging.enable();
+      else markMarkers[id].dragging.disable();
+    }
+    const el = markMarkers[id].getElement();
+    if (el) el.innerHTML = iconHtml;
+    else markMarkers[id].setIcon(L.divIcon({ html: iconHtml, className: '', iconSize: [140, 75], iconAnchor: [70, 75] }));
+  }
+}
+
+function renderMarks(marksData) {
+  const source = marksData || PLUS_MARKS;
+  for (const key of ['rc', 'pin', 'mark1', 'mark2', 'mark4']) {
+    const m = source[key] || PLUS_MARKS[key];
+    if (!m) continue;
+    if (PLUS_MARKS[key]) {
+      PLUS_MARKS[key].lat = m.lat;
+      PLUS_MARKS[key].lon = m.lon;
+      if (m.name || m.title) PLUS_MARKS[key].title = m.name || m.title;
+    }
+    updateFixedMark(key, m.lat, m.lon, m.name || m.title || key, m.color || '#fbbf24');
+  }
+
+  const rc = PLUS_MARKS.rc;
+  const pin = PLUS_MARKS.pin;
+  if (!finishLinePolyline) {
+    finishLinePolyline = L.polyline([[rc.lat, rc.lon], [pin.lat, pin.lon]], {
+      color: '#22c55e',
+      weight: 1.8,
+      className: 'finish-line-glow'
+    }).addTo(map);
+    finishLinePolyline.bindTooltip('🏁 START / FINISH GATE (RC 본부선 ↔ End Mark)', {
+      direction: 'top',
+      sticky: true,
+      className: 'bg-slate-950/30 text-emerald-300 font-black border border-emerald-500/60 text-xs px-2.5 py-1 rounded shadow-2xl backdrop-blur-[2px] overlay-text-shadow'
+    });
+  } else {
+    finishLinePolyline.setLatLngs([[rc.lat, rc.lon], [pin.lat, pin.lon]]);
+  }
+}
+
+function drawGameCourseGuideLine(courseType) {
+  const activeCourse = courseType || (typeof currentGameCourseType !== 'undefined' ? currentGameCourseType : 'L1');
+  const rc = PLUS_MARKS.rc;
+  const pin = PLUS_MARKS.pin;
+  const m1 = PLUS_MARKS.mark1;
+  const m2 = PLUS_MARKS.mark2;
+  const m4 = PLUS_MARKS.mark4;
+  const startMid = [(rc.lat + pin.lat) / 2, (rc.lon + pin.lon) / 2];
+
+  const path = (activeCourse === 'L2')
+    ? [startMid, [m1.lat, m1.lon], [m2.lat, m2.lon], [m4.lat, m4.lon], [rc.lat + 0.00035, rc.lon + 0.00030], [m1.lat, m1.lon], [m2.lat, m2.lon], [m4.lat, m4.lon], [rc.lat + 0.00035, rc.lon + 0.00030], [m1.lat, m1.lon], [m2.lat, m2.lon], startMid]
+    : [startMid, [m1.lat, m1.lon], [m2.lat, m2.lon], [m4.lat, m4.lon], [rc.lat + 0.00035, rc.lon + 0.00030], [m1.lat, m1.lon], [m2.lat, m2.lon], startMid];
+
+  if (!courseGuidePolyline) {
+    courseGuidePolyline = L.polyline(path, {
+      color: '#ec4899',
+      weight: 1.4,
+      dashArray: '4, 6',
+      opacity: 0.60
+    }).addTo(map);
+  } else {
+    courseGuidePolyline.setLatLngs(path);
+  }
+}
+
+function renderLandHazardZones() {
+  landHazardLayers.forEach(l => map.removeLayer(l));
+  landHazardLayers = [];
+  if (!window.HanRiverShore || !Array.isArray(window.HanRiverShore.LAND_STRUCTURES)) return;
+
+  window.HanRiverShore.LAND_STRUCTURES.forEach(struct => {
+    const poly = L.polygon(struct.points, {
+      color: '#f59e0b',
+      weight: 1.0,
+      fillColor: '#b45309',
+      fillOpacity: 0.22,
+      dashArray: '3, 4'
+    }).addTo(map);
+
+    poly.bindTooltip(`⚠️ ${struct.name} (안전 이격 구역)`, {
+      sticky: true,
+      className: 'bg-slate-950/30 text-amber-300 font-bold border border-amber-500/60 text-xs px-2 py-0.5 rounded shadow-xl backdrop-blur-[2px] overlay-text-shadow'
+    });
+    landHazardLayers.push(poly);
+  });
+}
+
+recomputeWindVectors();
+L.control.zoom({ position: 'bottomright' }).addTo(map);

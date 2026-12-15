@@ -1,0 +1,62 @@
+{
+  "rc": {
+    "lat": 37.55885865800994,
+    "lon": 126.88174724578859,
+    "title": "🚢 RC 본부선 (선수1)",
+    "code": "HV6J+7W",
+    "color": "#38bdf8",
+    "operator": "선수1",
+    "sailNo": "NO-3",
+    "team": "서울",
+    "boatClass": "ILCA7",
+    "name": "🚢 RC 본부선 (선수1)"
+  },
+  "pin": {
+    "lat": 37.557489333347526,
+    "lon": 126.88015937805177,
+    "title": "📍 End Mark (선수2)",
+    "code": "HV5J+P84",
+    "color": "#ef4444",
+    "operator": "선수2",
+    "sailNo": "NO-4",
+    "team": "서울",
+    "boatClass": "ILCA7",
+    "name": "📍 End Mark (선수2)"
+  },
+  "mark1": {
+    "lat": 37.561035917456316,
+    "lon": 126.87637209892274,
+    "title": "🚩 Mark 1 (선수3)",
+    "code": "HV7H+576",
+    "color": "#fbbf24",
+    "operator": "선수3",
+    "sailNo": "NO-5",
+    "team": "서울",
+    "boatClass": "ILCA7",
+    "name": "🚩 Mark 1 (선수3)"
+  },
+  "mark2": {
+    "lat": 37.5604405793965,
+    "lon": 126.87591075897218,
+    "title": "🚩 Mark 2 (선수4)",
+    "code": "HV6H+X44",
+    "color": "#fbbf24",
+    "operator": "선수4",
+    "sailNo": "NO-6",
+    "team": "서울",
+    "boatClass": "ILCA7",
+    "name": "🚩 Mark 2 (선수4)"
+  },
+  "mark4": {
+    "lat": 37.55685994586903,
+    "lon": 126.88300251960756,
+    "title": "🚩 Mark 4 (선수6)",
+    "code": "HV5P+G2V",
+    "color": "#a855f7",
+    "operator": "선수6",
+    "sailNo": "NO-8",
+    "team": "서울",
+    "boatClass": "ILCA7",
+    "name": "🚩 Mark 4 (선수6)"
+  }
+}

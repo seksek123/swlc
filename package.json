@@ -1,0 +1,30 @@
+{
+  "name": "yacht-race-game",
+  "version": "0.0.1",
+  "description": "SWLC Real-time Multiplayer Yacht Racing Game",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js",
+    "test": "node tests/run_all.js",
+    "build:css": "npx --yes tailwindcss@3 -c tailwind.config.js -i src/styles/tailwind.input.css -o public/vendor/tailwind/tailwind.min.css --minify",
+    "bump": "node scripts/bump_version.js"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "ws": "^8.18.0"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "keywords": [
+    "yacht",
+    "sailing",
+    "world-sailing",
+    "multiplayer",
+    "game",
+    "websocket"
+  ],
+  "author": "Seoul Water Leisure Sports Center",
+  "license": "MIT"
+}

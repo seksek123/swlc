@@ -1,0 +1,401 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>서울수상레포츠센터 - 요트 레이스 게임</title>
+
+  <!-- Local Vendored Tailwind CSS, FontAwesome & Digital LED Fonts -->
+  <link rel="stylesheet" href="/vendor/tailwind/tailwind.min.css">
+  <link rel="stylesheet" href="/vendor/fontawesome/css/all.min.css">
+  <link rel="stylesheet" href="/vendor/dseg/dseg.css">
+
+  <!-- Local Vendored Leaflet Map -->
+  <link rel="stylesheet" href="/vendor/leaflet/leaflet.css" />
+  <script src="/vendor/leaflet/leaflet.js"></script>
+
+  <!-- Local Vendored QRCode.js & Canvas Confetti -->
+  <script src="/vendor/qrcode/qrcode.min.js"></script>
+  <script src="/vendor/confetti/confetti.browser.min.js"></script>
+
+  <!-- Dashboard Styles -->
+  <link rel="stylesheet" href="/dashboard/css/dashboard.css">
+</head>
+<body class="bg-slate-950 text-slate-100 h-screen w-screen overflow-hidden flex flex-col font-sans select-none">
+
+  <!-- Single Sleek Game Broadcast Top Bar -->
+  <header class="w-full h-[48px] px-3 bg-slate-950/95 border-b border-cyan-900/50 flex items-center justify-between gap-2 z-20 backdrop-blur-md shadow-2xl flex-shrink-0 text-xs">
+
+    <!-- Left: Game Identity & Live Player Count -->
+    <div class="flex items-center space-x-2 flex-shrink-0 min-w-0">
+      <div class="w-7 h-7 rounded-lg bg-gradient-to-tr from-purple-600 via-indigo-600 to-cyan-500 flex items-center justify-center shadow-md shadow-indigo-500/30 border border-cyan-400/40 flex-shrink-0">
+        <i class="fa-solid fa-gamepad text-white text-xs"></i>
+      </div>
+      <div class="flex items-center space-x-1.5 min-w-0">
+        <span class="text-sm font-black tracking-tight text-white whitespace-nowrap">서울수상레포츠센터</span>
+        <span class="bg-purple-500/20 text-purple-300 text-[10px] font-extrabold px-1.5 py-0.5 rounded border border-purple-500/40 tracking-wider uppercase whitespace-nowrap hidden sm:inline-block">YACHT GAME</span>
+        <span id="gameVersionBadge" class="bg-slate-900 text-cyan-300 text-[10px] font-mono font-bold px-1.5 py-0.5 rounded border border-slate-700 whitespace-nowrap">v0.0.1</span>
+        <span id="accessModeBadge" class="text-[10px] font-black px-2 py-0.5 rounded bg-emerald-950/80 text-emerald-300 border border-emerald-600/70 whitespace-nowrap flex items-center shadow">
+          <i id="accessModeIcon" class="fa-solid fa-shield-halved mr-1 text-emerald-400"></i>
+          <span id="accessModeText">운영자 모드</span>
+        </span>
+        <span id="gamePlayerCountBadge" class="text-xs font-extrabold px-2 py-0.5 rounded-md bg-slate-800 text-cyan-300 border border-slate-700 whitespace-nowrap">
+          👥 참여자 0명
+        </span>
+        <span id="gameStatusIndicator" class="text-xs font-bold text-amber-300 font-mono hidden xl:inline truncate max-w-[220px]">
+          대기: 출발선 30m 후방
+        </span>
+      </div>
+    </div>
+
+    <!-- Center: Hero Game Controls (Course L1/L2, Start/Stop, Reset, Trail) -->
+    <div id="gameControlsGroup" class="hidden md:flex items-center space-x-2 flex-shrink-0">
+      <!-- Course L1 / L2 Switcher -->
+      <div class="inline-flex rounded-lg border border-slate-700 bg-slate-900/90 p-0.5 shadow-inner">
+        <button id="btnGameCourseL1" onclick="setGameCourse('L1')" class="px-2.5 py-1 text-xs font-black rounded-md transition bg-indigo-600 text-white shadow" title="L1 코스 (Start->M1->M2->M4->M1->M2->Finish)">
+          L1 코스
+        </button>
+        <button id="btnGameCourseL2" onclick="setGameCourse('L2')" class="px-2.5 py-1 text-xs font-bold rounded-md transition text-slate-400 hover:text-white" title="L2 코스 (Start->M1->M2->M4->M1->M2->M4->M1->M2->Finish)">
+          L2 코스
+        </button>
+      </div>
+
+      <!-- Primary Start / Stop Button -->
+      <button id="btnGameStart" onclick="handleGameStartStopToggle()" class="px-4 py-1.5 bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 font-black text-xs md:text-sm rounded-lg shadow-lg shadow-emerald-950/60 transition flex items-center space-x-1.5 active:scale-95 cursor-pointer whitespace-nowrap" title="30초 카운트다운 후 레이스 시작">
+        <i id="btnGameStartIcon" class="fa-solid fa-play text-slate-950 text-xs"></i>
+        <span id="btnGameStartText">게임 Start (30초 카운트)</span>
+      </button>
+
+      <!-- Reset Button -->
+      <button id="btnGameReset" onclick="triggerGameReset()" class="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-white border border-slate-700 rounded-md text-xs font-bold transition flex items-center space-x-1 active:scale-95 cursor-pointer whitespace-nowrap" title="참여자 배를 출발선 30m 후방 대기 위치로 재배치">
+        <i class="fa-solid fa-rotate-left"></i>
+        <span>대기/리셋</span>
+      </button>
+
+      <!-- Trail Visibility Toggle -->
+      <button id="gameTrailBtn" onclick="toggleTrailMode()" class="px-2.5 py-1.5 bg-cyan-950 hover:bg-cyan-900 text-cyan-200 border border-cyan-700/80 rounded-md text-xs font-bold transition flex items-center space-x-1 whitespace-nowrap">
+        <i id="trailRibbonToggleIcon" class="fa-solid fa-route text-cyan-400"></i>
+        <span id="gameTrailLabel">항적 ON</span>
+      </button>
+    </div>
+
+    <!-- Right: Wind Adjuster, Remote Join QR, Map View Switch -->
+    <div class="flex items-center space-x-1.5 flex-shrink-0">
+      <div id="windAdjustPill" onclick="cycleWindSpeed()" class="hidden sm:flex items-center space-x-1.5 bg-slate-900/90 hover:bg-slate-800 border border-cyan-800/60 hover:border-cyan-500/80 px-2.5 py-1 rounded-md text-xs cursor-pointer transition shadow-sm" title="클릭 시 풍속 6~25kts 순환 조절">
+        <i class="fa-solid fa-wind text-cyan-400 text-xs"></i>
+        <span id="windDisplay" class="font-mono text-cyan-300 font-bold whitespace-nowrap">317° 25.0k</span>
+      </div>
+
+      <a href="/remote" target="_blank" class="px-2.5 py-1 bg-slate-800/90 hover:bg-slate-700 text-purple-300 hover:text-white border border-purple-500/60 rounded-md text-xs font-bold transition flex items-center space-x-1 whitespace-nowrap shadow-sm" title="플레이어 리모콘 화면 새 창으로 열기">
+        <i class="fa-solid fa-mobile-screen text-yellow-300 text-xs"></i>
+        <span>리모콘</span>
+      </a>
+
+      <button onclick="toggleQrHubCollapse(false)" class="hidden sm:flex px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-amber-300 hover:text-white border border-amber-500/50 rounded-md text-xs font-bold transition items-center space-x-1 whitespace-nowrap" title="플레이어 입장용 QR 코드 보기">
+        <i class="fa-solid fa-qrcode text-amber-300 text-xs"></i>
+        <span>입장 QR</span>
+      </button>
+
+      <button id="mapModeToggleBtn" onclick="toggleMapMode()" class="px-2.5 py-1 bg-slate-800/90 hover:bg-slate-700 text-cyan-300 hover:text-white border border-slate-700 hover:border-cyan-500/60 rounded-md text-xs font-semibold transition flex items-center space-x-1 whitespace-nowrap shadow-sm" title="지도 모드 변경 (위성뷰 ↔ 일반 지도뷰)">
+        <i id="mapModeToggleIcon" class="fa-solid fa-satellite text-cyan-400 text-xs"></i>
+        <span id="mapModeToggleLabel">위성뷰</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Main Map Area & Transparent Overlays -->
+  <div class="relative flex-1 w-full h-full overflow-hidden">
+
+    <!-- Leaflet Map Canvas -->
+    <div id="map" class="w-full h-full bg-slate-950 z-0"></div>
+
+    <!-- Top Center Game Clock & Neon Countdown / Elapsed Timer (Transparent Glass) -->
+    <div id="officialClockContainer" class="absolute top-3 left-1/2 -translate-x-1/2 z-20 flex flex-col items-center pointer-events-none transition-all duration-200">
+      <div class="border-2 border-cyan-500/40 px-5 py-2 rounded-2xl shadow-[0_10px_35px_rgba(0,0,0,0.6),0_0_25px_rgba(0,180,255,0.20)] backdrop-blur-[2px] overlay-text-shadow text-center flex flex-col items-center pointer-events-auto" style="background-color: rgba(2, 6, 23, 0.16);">
+        <div class="flex items-center justify-between w-full pb-1 mb-1 border-b border-cyan-500/30 gap-4">
+          <div class="text-[10px] font-black uppercase tracking-widest text-cyan-300 flex items-center space-x-1.5">
+            <i class="fa-regular fa-clock"></i>
+            <span>SWLC Yacht Race Game</span>
+          </div>
+          <div id="bigClockDisplay" class="text-xs md:text-sm font-extrabold font-mono tracking-wider text-slate-200">
+            ----/--/-- --:--:--
+          </div>
+        </div>
+
+        <div class="flex items-center space-x-4">
+          <div class="flex flex-col items-center">
+            <span class="text-[9px] font-black uppercase tracking-wider text-cyan-300 mb-0.5">스타트 시각</span>
+            <div class="neon-panel px-3 py-1 rounded-xl relative flex items-center justify-center min-w-[130px]">
+              <span id="startTimeLed" class="font-neon text-xl md:text-2xl neon-active-blue relative tracking-widest text-center select-none">--:--:--</span>
+            </div>
+          </div>
+
+          <div class="h-9 w-px bg-cyan-500/30 self-end mb-1"></div>
+
+          <div class="flex flex-col items-center">
+            <span id="timerLabel" class="text-[9px] font-black uppercase tracking-widest text-cyan-300 mb-0.5">게임 카운트다운</span>
+            <div id="timerBoxContainer" class="neon-panel px-5 py-1 rounded-xl relative flex items-center justify-center min-w-[165px]">
+              <span id="raceTimerLed" class="font-neon text-3xl md:text-4xl neon-active-blue relative tracking-widest text-center select-none">00:30</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="mt-1 pt-1 border-t border-cyan-500/30 w-full flex items-center justify-between gap-4 text-[10px] text-slate-200 font-medium">
+          <span id="activeCourseInfo" class="text-cyan-300 font-bold">L1 코스 (Start➔M1➔M2➔M4➔M1➔M2➔피니시)</span>
+          <span class="text-slate-300 font-medium">반시계(Port) 회항 • 게이트 규칙</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Start Gun Flash & Celebration Banner -->
+    <div id="screenStartFlash" class="hidden fixed inset-0 pointer-events-none z-50 border-[10px] border-emerald-400 shadow-[inset_0_0_90px_rgba(34,197,94,0.85)] transition-opacity duration-700"></div>
+
+    <div id="startCelebrationBanner" class="hidden absolute top-32 left-1/2 -translate-x-1/2 z-50 start-celebrate-animation pointer-events-none w-full max-w-xl px-4 flex justify-center">
+      <div class="bg-gradient-to-r from-emerald-600/30 via-green-500/30 to-teal-600/30 border-4 border-emerald-200/80 text-white px-8 py-5 rounded-3xl shadow-[0_0_60px_rgba(34,197,94,0.75)] backdrop-blur-[2px] overlay-text-shadow flex items-center space-x-5 text-center">
+        <div class="w-16 h-16 rounded-2xl bg-white/15 flex items-center justify-center text-4xl shadow-inner animate-pulse">
+          🏁
+        </div>
+        <div class="text-left">
+          <div class="text-[11px] font-black uppercase tracking-widest text-amber-300 flex items-center space-x-1.5">
+            <i class="fa-solid fa-bullhorn"></i>
+            <span>RACE OFFICIAL START GUN</span>
+          </div>
+          <div class="text-2xl md:text-3xl font-black text-white tracking-tight">
+            START! 게임 공식 출발!
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Floating Penalty Alert Banner -->
+    <div id="penaltyAlertBanner" class="hidden absolute top-28 left-1/2 -translate-x-1/2 z-30 banner-slide pointer-events-none">
+      <div class="bg-gradient-to-r from-amber-950/30 via-orange-950/30 to-red-950/30 border-2 border-amber-500/80 text-white px-6 py-2.5 rounded-2xl shadow-2xl backdrop-blur-[2px] overlay-text-shadow flex items-center space-x-3.5 animate-pulse">
+        <div class="w-10 h-10 rounded-xl bg-amber-600/25 border border-amber-400/80 flex items-center justify-center text-2xl shadow-inner">⚠️</div>
+        <div id="penaltyAlertText"></div>
+      </div>
+    </div>
+
+    <!-- Floating Finish Alert Banner -->
+    <div id="finishBanner" class="hidden absolute top-28 left-1/2 -translate-x-1/2 z-30 banner-slide pointer-events-none">
+      <div class="bg-gradient-to-r from-cyan-600/30 via-blue-600/30 to-indigo-600/30 border-2 border-cyan-300/80 text-white px-8 py-3 rounded-2xl shadow-2xl backdrop-blur-[2px] overlay-text-shadow flex items-center space-x-4">
+        <div class="w-12 h-12 rounded-xl bg-white/15 flex items-center justify-center text-3xl">🏁</div>
+        <div>
+          <div class="text-[11px] font-black uppercase tracking-widest text-cyan-200">Official Game Finish</div>
+          <div id="finishBannerTitle" class="text-xl font-black">1위 골인!</div>
+          <div id="finishBannerSub" class="text-xs text-white/90 font-mono">기록: 00:00.0</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Floating Map Mode Switcher Pill -->
+    <div id="floatingMapModeContainer" class="absolute top-4 right-4 md:right-[300px] z-20 pointer-events-auto">
+      <button id="floatingMapModeBtn" onclick="toggleMapMode()" class="px-3 py-1.5 bg-slate-950/25 hover:bg-slate-900/45 text-cyan-300 hover:text-white border border-cyan-500/50 hover:border-cyan-400 rounded-xl text-xs font-bold transition flex items-center space-x-1.5 shadow-xl backdrop-blur-[2px] overlay-text-shadow" title="지도뷰 변경 (위성뷰 ↔ 일반 지도뷰)">
+        <i id="floatingMapModeIcon" class="fa-solid fa-satellite text-cyan-400 text-xs"></i>
+        <span id="floatingMapModeLabel">위성뷰</span>
+      </button>
+    </div>
+
+    <!-- Left Floating Live Game Leaderboard (Transparent Glass) -->
+    <div id="leaderboardCard" class="absolute top-3 left-3 z-30 w-72 max-h-[min(42vh,360px)] flex flex-col bg-slate-950/15 border border-slate-700/40 rounded-xl shadow-2xl backdrop-blur-[2px] overlay-text-shadow overflow-hidden transition-all duration-300" style="background-color: rgba(2, 6, 23, 0.16);">
+      <div class="px-3 py-1.5 border-b border-slate-700/30 flex items-center justify-between bg-slate-950/15 flex-shrink-0 cursor-pointer select-none" style="background-color: rgba(2, 6, 23, 0.16);" onclick="toggleLeaderboardCollapse()" title="순위표 접기/펼치기">
+        <div class="flex items-center space-x-1.5">
+          <i class="fa-solid fa-ranking-star text-amber-400 text-xs"></i>
+          <span class="font-extrabold text-xs tracking-tight text-white">실시간 게임 순위</span>
+          <span id="leaderboardMiniSummary" class="hidden text-[10px] font-bold text-amber-300 ml-1"></span>
+        </div>
+        <div class="flex items-center space-x-1.5" onclick="event.stopPropagation()">
+          <span id="fleetCountBadge" class="text-[10px] text-slate-300 font-mono">게이머 0척</span>
+          <button id="toggleLeaderboardBtn" onclick="toggleLeaderboardCollapse()" class="w-6 h-6 flex items-center justify-center rounded bg-slate-800/50 hover:bg-slate-700/70 text-slate-300 hover:text-white transition text-xs border border-slate-700/60" title="순위표 접기/펼치기">
+            <i id="toggleLeaderboardIcon" class="fa-solid fa-chevron-up text-xs"></i>
+          </button>
+          <button onclick="switchMobileTab('map')" class="hidden mobile-close-btn w-6 h-6 items-center justify-center rounded bg-rose-950/50 hover:bg-rose-900/70 text-rose-300 border border-rose-700/60 text-xs transition" title="닫고 전체 지도 보기">
+            <i class="fa-solid fa-xmark"></i>
+          </button>
+        </div>
+      </div>
+
+      <div id="leaderboardList" class="flex-1 min-h-0 overflow-y-auto p-1.5 space-y-1 divide-y divide-slate-800/20">
+        <!-- Populated dynamically -->
+      </div>
+
+      <!-- Leaderboard Bottom Drag Resizer Handle -->
+      <div id="leaderboardResizeHandle" class="hidden md:flex h-3.5 w-full items-center justify-center cursor-ns-resize bg-slate-950/15 hover:bg-cyan-950/40 border-t border-slate-700/40 select-none flex-shrink-0 group transition-colors shadow-inner" style="background-color: rgba(2, 6, 23, 0.16);" title="마우스로 드래그하여 높이 조절 (더블클릭: 기본 크기 복원)">
+        <div class="w-10 h-1 bg-slate-500/60 group-hover:bg-cyan-400 group-hover:w-16 rounded-full transition-all duration-150"></div>
+      </div>
+    </div>
+
+    <!-- Right HUD Column: Wind HUD, Player Join QR Card, Boat Inspector -->
+    <div id="rightWidgetColumn" class="absolute top-4 right-4 z-20 flex flex-col space-y-2.5 w-[280px] pointer-events-none max-h-[calc(100vh-80px)] overflow-y-auto no-scrollbar">
+
+      <!-- 1. Real-time Wind HUD (Transparent Glass) -->
+      <div id="liveWindHud" class="flex flex-col bg-slate-950/15 border-2 border-cyan-500/40 rounded-2xl p-3 shadow-2xl backdrop-blur-[2px] overlay-text-shadow w-full text-white pointer-events-auto flex-shrink-0 transition-all" style="background-color: rgba(2, 6, 23, 0.16);">
+        <div class="flex items-center justify-between pb-1.5 border-b border-slate-700/30 cursor-pointer select-none" onclick="toggleWindHudCollapse()" title="풍향/풍속 박스 접기/펼치기">
+          <div class="flex items-center space-x-1.5">
+            <i class="fa-solid fa-wind text-cyan-400 text-sm"></i>
+            <span class="text-[11px] font-black text-cyan-200 tracking-wider uppercase">실시간 풍향 / 풍속</span>
+            <span id="windMiniSummary" class="text-[10px] font-bold text-cyan-300 font-mono ml-1">317° 25.0k</span>
+          </div>
+          <div class="flex items-center space-x-1.5" onclick="event.stopPropagation()">
+            <button id="windAdjustBtn" onclick="cycleWindSpeed()" class="text-[10px] px-2 py-0.5 rounded bg-cyan-900/45 text-cyan-200 hover:bg-cyan-800/65 border border-cyan-500/60 transition font-bold" title="풍속 6~25 kts 순환">
+              풍속 조절
+            </button>
+            <button id="toggleWindHudBtn" onclick="toggleWindHudCollapse()" class="w-6 h-6 flex items-center justify-center rounded bg-slate-800/50 hover:bg-slate-700/70 text-slate-300 hover:text-white transition text-xs border border-slate-700/60" title="접기/펼치기">
+              <i id="toggleWindHudIcon" class="fa-solid fa-chevron-up text-xs"></i>
+            </button>
+            <button onclick="switchMobileTab('map')" class="hidden mobile-close-btn w-6 h-6 items-center justify-center rounded bg-rose-950/50 hover:bg-rose-900/70 text-rose-300 border border-rose-700/60 text-xs transition" title="닫고 전체 지도 보기">
+              <i class="fa-solid fa-xmark"></i>
+            </button>
+          </div>
+        </div>
+
+        <div id="windHudBody">
+          <div class="mt-2 flex items-center justify-between">
+            <div class="relative w-14 h-14 flex items-center justify-center flex-shrink-0">
+              <div class="absolute inset-0 rounded-full border border-slate-600/70 bg-slate-900/20 flex items-center justify-center shadow-inner" style="background-color: rgba(15, 23, 42, 0.20);">
+                <span class="absolute top-0.5 text-[8px] font-black text-rose-400">N</span>
+                <span class="absolute bottom-0.5 text-[8px] font-bold text-slate-400">S</span>
+                <span class="absolute right-1 text-[8px] font-bold text-slate-400">E</span>
+                <span class="absolute left-1 text-[8px] font-bold text-slate-400">W</span>
+              </div>
+              <div id="windCompassArrow" class="absolute w-full h-full flex items-center justify-center transition-transform duration-300" style="transform: rotate(317deg);">
+                <svg width="16" height="38" viewBox="0 0 16 38" fill="none" class="drop-shadow-[0_0_6px_rgba(56,189,248,0.85)]">
+                  <polygon points="8,35 2,22 14,22" fill="#38bdf8"/>
+                  <line x1="8" y1="22" x2="8" y2="4" stroke="#38bdf8" stroke-width="2.5" stroke-linecap="round"/>
+                  <polygon points="8,4 2,12 14,12" fill="#ef4444"/>
+                </svg>
+              </div>
+              <div class="w-3 h-3 rounded-full bg-slate-950 border border-cyan-400 z-10 shadow"></div>
+            </div>
+
+            <div class="flex-1 ml-3 flex flex-col justify-center">
+              <div class="flex items-baseline space-x-1.5">
+                <span id="hudWindSpeed" class="text-2xl font-black font-mono text-cyan-300 tracking-tight">25.0</span>
+                <span class="text-xs font-bold text-cyan-400 font-mono">kts</span>
+                <span id="hudWindBeaufort" class="text-[10px] text-slate-200 font-medium ml-1">6등급 웅풍</span>
+              </div>
+              <div class="flex items-center space-x-1 mt-0.5">
+                <span id="hudWindFromDeg" class="text-sm font-black font-mono text-emerald-400">317°</span>
+                <span id="hudWindCompassStr" class="text-xs text-slate-200 font-bold">(북서풍 NW)</span>
+              </div>
+              <div class="text-[10px] text-slate-300 font-mono mt-0.5">
+                <span id="hudWindShiftBadge" class="text-amber-300 font-bold">M1 ➔ 스타트 정렬</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="mt-2 pt-2 border-t border-slate-700/30 flex items-center justify-between">
+            <div class="flex items-center space-x-1.5 text-[10px] text-slate-200 font-bold">
+              <i class="fa-solid fa-route text-cyan-400"></i>
+              <span>선박 항적 (WAKE)</span>
+            </div>
+            <button id="trailToggleBtn" onclick="toggleTrailMode()" class="px-2 py-0.5 rounded text-[10px] font-black transition flex items-center space-x-1 bg-cyan-700/60 hover:bg-cyan-600/80 text-cyan-100 border border-cyan-500/60 shadow" title="전체 항적 ON / 100m 디졸브 OFF">
+              <i id="trailToggleIcon" class="fa-solid fa-toggle-on text-cyan-300"></i>
+              <span id="trailToggleLabel">전체 항적 (ON)</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 2. Player Join QR Code ONLY (Transparent Glass, High-Contrast Scan Box) -->
+      <div id="qrHubCard" class="flex flex-col bg-slate-950/15 border border-purple-400/50 rounded-2xl p-3 shadow-2xl backdrop-blur-[2px] overlay-text-shadow w-full text-white pointer-events-auto flex-shrink-0 transition-all" style="background-color: rgba(2, 6, 23, 0.16);">
+        <div class="flex items-center justify-between pb-1.5 border-b border-slate-700/30 cursor-pointer select-none" onclick="toggleQrHubCollapse()" title="플레이어 입장 QR 코드 접기/펼치기">
+          <div class="flex items-center space-x-1.5">
+            <i class="fa-solid fa-qrcode text-yellow-300 text-xs"></i>
+            <span class="text-[11px] font-black text-purple-200 tracking-wider uppercase">플레이어 입장 QR</span>
+            <span id="qrMiniSummary" class="text-[9px] font-bold text-emerald-300 ml-1 hidden"></span>
+          </div>
+          <div class="flex items-center space-x-1.5" onclick="event.stopPropagation()">
+            <span id="tunnelStatusBadge" class="text-[9px] px-1.5 py-0.5 rounded font-black bg-amber-950/45 text-amber-300 border border-amber-500/70 flex items-center shadow">
+              <i class="fa-solid fa-spinner fa-spin mr-1"></i>터널 준비중
+            </span>
+            <button id="toggleQrHubBtn" onclick="toggleQrHubCollapse()" class="w-6 h-6 flex items-center justify-center rounded bg-slate-800/50 hover:bg-slate-700/70 text-slate-300 hover:text-white transition text-xs border border-slate-700/60" title="접기/펼치기">
+              <i id="toggleQrHubIcon" class="fa-solid fa-chevron-up text-xs"></i>
+            </button>
+            <button onclick="switchMobileTab('map')" class="hidden mobile-close-btn w-6 h-6 items-center justify-center rounded bg-rose-950/50 hover:bg-rose-900/70 text-rose-300 border border-rose-700/60 text-xs transition" title="닫고 전체 지도 보기">
+              <i class="fa-solid fa-xmark"></i>
+            </button>
+          </div>
+        </div>
+
+        <div id="qrHubBody" class="flex flex-col items-center pt-2">
+          <p class="text-[11px] text-slate-200 font-bold mb-2 text-center">스마트폰 카메라로 스캔해 게임에 참가하세요</p>
+          <div id="remoteQrWrapper" class="w-[144px] h-[144px] bg-white rounded-xl p-2 flex items-center justify-center shadow-xl overflow-hidden">
+            <div id="remoteQrCode" class="w-[128px] h-[128px] flex items-center justify-center"></div>
+          </div>
+          <button onclick="copyRemoteUrl()" class="mt-2.5 w-full py-1.5 text-xs font-black rounded-lg bg-purple-950/55 hover:bg-purple-900/75 text-purple-100 border border-purple-400/60 transition flex items-center justify-center space-x-1.5 active:scale-95 shadow">
+            <i class="fa-regular fa-copy text-xs"></i>
+            <span id="remoteCopyLabel">리모콘 입장 URL 복사</span>
+          </button>
+          <div class="mt-2 pt-1.5 border-t border-slate-700/40 w-full flex items-center justify-between text-[10px] text-slate-300">
+            <span id="tunnelDomainText" class="font-mono text-slate-200 truncate max-w-[215px]" title="플레이어 리모콘 접속 주소">접속 주소 확인 중...</span>
+            <button onclick="fetchTunnelDetails()" class="text-cyan-400 hover:text-cyan-200 transition p-0.5" title="터널 정보 새로고침">
+              <i class="fa-solid fa-arrows-rotate"></i>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 3. Selected Player Inspector Card (Transparent Glass) -->
+      <div id="inspectorCard" class="hidden flex flex-col w-full bg-slate-950/20 border border-cyan-500/40 rounded-2xl p-4 shadow-2xl backdrop-blur-[2px] overlay-text-shadow pointer-events-auto flex-shrink-0" style="background-color: rgba(2, 6, 23, 0.20);">
+        <div class="flex items-center justify-between pb-2 border-b border-slate-700/40">
+          <div class="flex items-center space-x-2">
+            <div id="inspectorClassBadge" class="px-2 py-0.5 rounded text-[10px] font-bold bg-purple-900/50 text-purple-200 border border-purple-500/60">🎮 J/80 게임</div>
+            <span id="inspectorSailNo" class="font-bold text-sm font-mono">GM-01</span>
+          </div>
+          <button onclick="closeInspector()" class="text-slate-300 hover:text-white"><i class="fa-solid fa-xmark"></i></button>
+        </div>
+
+        <div class="mt-3 space-y-2">
+          <div class="text-base font-extrabold text-white" id="inspectorName">선수</div>
+          <div class="grid grid-cols-2 gap-2 text-center pt-1">
+            <div class="bg-slate-950/20 rounded-xl p-2 border border-slate-700/40">
+              <div class="text-[10px] text-slate-300 uppercase">현재 속력</div>
+              <div class="text-xl font-extrabold text-cyan-300 font-mono mt-0.5" id="inspectorSpeed">0.0 kts</div>
+            </div>
+            <div class="bg-slate-950/20 rounded-xl p-2 border border-slate-700/40">
+              <div class="text-[10px] text-slate-300 uppercase">진침로</div>
+              <div class="text-xl font-extrabold text-emerald-300 font-mono mt-0.5" id="inspectorHeading">305°</div>
+            </div>
+          </div>
+          <div class="bg-slate-950/20 rounded-xl p-2 border border-slate-700/40 text-xs flex justify-between">
+            <span class="text-slate-300">상태 / 순위:</span>
+            <span class="font-bold text-cyan-300" id="inspectorScore">출발 대기중</span>
+          </div>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- Mobile Bottom Navigation Bar -->
+    <div id="mobileBottomNav" class="md:hidden fixed bottom-0 left-0 right-0 z-50 bg-slate-950/90 border-t border-slate-800 backdrop-blur-lg flex items-center justify-around py-1.5 px-2 text-slate-400 shadow-2xl">
+      <button onclick="switchMobileTab('map')" id="mNavMap" class="flex flex-col items-center flex-1 py-1 text-cyan-400 transition" title="경기장 보기">
+        <i class="fa-solid fa-map text-sm"></i>
+        <span class="text-[10px] font-bold mt-0.5">경기장</span>
+      </button>
+      <button onclick="switchMobileTab('leaderboard')" id="mNavLeaderboard" class="flex flex-col items-center flex-1 py-1 text-slate-400 hover:text-white transition" title="실시간 순위">
+        <i class="fa-solid fa-ranking-star text-sm"></i>
+        <span class="text-[10px] font-bold mt-0.5">순위</span>
+      </button>
+      <button onclick="switchMobileTab('wind')" id="mNavWind" class="flex flex-col items-center flex-1 py-1 text-slate-400 hover:text-white transition" title="풍향/풍속">
+        <i class="fa-solid fa-wind text-sm"></i>
+        <span class="text-[10px] font-bold mt-0.5">풍향</span>
+      </button>
+      <button onclick="switchMobileTab('qr')" id="mNavQr" class="flex flex-col items-center flex-1 py-1 text-slate-400 hover:text-white transition" title="플레이어 입장 QR">
+        <i class="fa-solid fa-qrcode text-sm"></i>
+        <span class="text-[10px] font-bold mt-0.5">입장 QR</span>
+      </button>
+      <button onclick="toggleMapMode()" id="mNavMapMode" class="flex flex-col items-center flex-1 py-1 text-cyan-300 hover:text-white transition" title="지도뷰 전환">
+        <i id="mNavMapModeIcon" class="fa-solid fa-satellite text-sm"></i>
+        <span id="mNavMapModeLabel" class="text-[10px] font-bold mt-0.5">위성뷰</span>
+      </button>
+    </div>
+
+  </div>
+
+  <script src="/shared/hanRiverShore.js"></script>
+  <script src="/dashboard/js/01-map-and-bridges.js"></script>
+  <script src="/dashboard/js/02-game-render.js"></script>
+  <script src="/dashboard/js/03-qr-and-ws.js"></script>
+  <script src="/dashboard/js/04-init.js"></script>
+</body>
+</html>

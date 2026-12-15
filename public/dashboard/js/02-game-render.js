@@ -1,0 +1,639 @@
+// ----------------------------------------------------
+// 2. Game Boat, Hangang Bus, Trails, Clock & Leaderboard Rendering
+// ----------------------------------------------------
+let gameEngineState = null;
+let gamePlayerMarkers = {};
+let gamePlayerTrails = {};
+let hangangBusMarkers = {};
+let hangangBusDangerZones = {};
+let isFullTrailMode = true;
+const gamePlayerTrailCache = new Map();
+const gameBusTrailCache = new Map();
+
+let lastRenderedTimerText = '';
+let lastRenderedTimerLabel = '';
+let lastRenderedStartTimeText = '';
+let lastRenderedClockMode = '';
+let lastClockStatus = 'WAITING';
+
+function formatGameRaceTime(seconds) {
+  if (seconds === null || seconds === undefined || isNaN(seconds) || seconds === '') {
+    return '--:--.-';
+  }
+  const totalSec = Math.max(0, parseFloat(seconds));
+  const totalTenths = Math.round(totalSec * 10);
+  const tenths = totalTenths % 10;
+  const totalWholeSec = Math.floor(totalTenths / 10);
+  const s = totalWholeSec % 60;
+  const m = Math.floor((totalWholeSec % 3600) / 60);
+  const h = Math.floor(totalWholeSec / 3600);
+  const mm = String(m).padStart(2, '0');
+  const ss = String(s).padStart(2, '0');
+  if (h > 0) {
+    return `${String(h).padStart(2, '0')}:${mm}:${ss}.${tenths}`;
+  }
+  return `${mm}:${ss}.${tenths}`;
+}
+
+function playStartHorn() {
+  try {
+    const AudioContext = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContext) return;
+    const ctx = new AudioContext();
+    [260, 390].forEach(freq => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(freq, ctx.currentTime);
+      gain.gain.setValueAtTime(0.18, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 1.2);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + 1.2);
+    });
+  } catch (_) {}
+}
+
+function playFinishFanfare() {
+  try {
+    const AudioContext = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContext) return;
+    const ctx = new AudioContext();
+    if (ctx.state === 'suspended') ctx.resume();
+    [
+      { f: 523.25, start: 0.0, dur: 0.14 },
+      { f: 659.25, start: 0.15, dur: 0.14 },
+      { f: 783.99, start: 0.30, dur: 0.18 },
+      { f: 1046.5, start: 0.50, dur: 0.75 }
+    ].forEach(n => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(n.f, ctx.currentTime + n.start);
+      gain.gain.setValueAtTime(0.001, ctx.currentTime + n.start);
+      gain.gain.exponentialRampToValueAtTime(0.28, ctx.currentTime + n.start + 0.03);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + n.start + n.dur);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(ctx.currentTime + n.start);
+      osc.stop(ctx.currentTime + n.start + n.dur + 0.05);
+    });
+  } catch (_) {}
+}
+
+function triggerGameStartGunCelebration() {
+  const banner = document.getElementById('startCelebrationBanner');
+  if (banner) {
+    banner.classList.remove('hidden');
+    setTimeout(() => banner.classList.add('hidden'), 4500);
+  }
+  const flash = document.getElementById('screenStartFlash');
+  if (flash) {
+    flash.classList.remove('hidden');
+    flash.style.opacity = '1';
+    setTimeout(() => {
+      flash.style.opacity = '0';
+      setTimeout(() => flash.classList.add('hidden'), 700);
+    }, 800);
+  }
+  playStartHorn();
+}
+
+function showGameFinishBanner(data) {
+  const banner = document.getElementById('finishBanner');
+  if (!banner || !data) return;
+  playFinishFanfare();
+  if (typeof confetti === 'function') {
+    confetti({ particleCount: 120, spread: 80, origin: { y: 0.6 } });
+  }
+  const medal = data.rank === 1 ? '🥇' : (data.rank === 2 ? '🥈' : (data.rank === 3 ? '🥉' : '🏁'));
+  const titleEl = document.getElementById('finishBannerTitle');
+  const subEl = document.getElementById('finishBannerSub');
+  if (titleEl) titleEl.innerHTML = `${medal} <span class="text-amber-300 font-black">${data.rank}위 골인!</span> ${data.name}`;
+  if (subEl) subEl.textContent = `소요 시간: ${formatGameRaceTime(data.elapsedSeconds)} (${data.elapsedSeconds}초) • 코스: ${data.courseName || data.courseType || 'L1'}`;
+  banner.classList.remove('hidden');
+  banner.style.display = 'flex';
+  setTimeout(() => {
+    banner.classList.add('hidden');
+    banner.style.display = 'none';
+  }, 6000);
+}
+
+function showGamePenaltyAlert(data) {
+  const banner = document.getElementById('penaltyAlertBanner');
+  const textEl = document.getElementById('penaltyAlertText');
+  if (!banner || !textEl || !data) return;
+  textEl.innerHTML = `<span class="font-bold text-amber-300">${data.name}</span>: ${data.reason}`;
+  banner.classList.remove('hidden');
+  setTimeout(() => banner.classList.add('hidden'), 4500);
+}
+
+function handleGameCountdownSync(data) {
+  if (!data) return;
+  const sec = data.countdownSeconds !== undefined ? data.countdownSeconds : 30;
+  applyGameClock({
+    status: data.status || 'COUNTDOWN_30S',
+    timerText: `00:${String(sec).padStart(2, '0')}`,
+    timerLabel: '게임 스타트 카운트다운 (30초)',
+    startTimeText: '--:--:--'
+  });
+}
+
+function applyGameClock({ status, timerText, timerLabel, startTimeText }) {
+  const timerLed = document.getElementById('raceTimerLed');
+  const labelEl = document.getElementById('timerLabel');
+  const timerBox = document.getElementById('timerBoxContainer');
+  const startTimeLed = document.getElementById('startTimeLed');
+
+  if (startTimeLed && startTimeText && startTimeText !== lastRenderedStartTimeText) {
+    startTimeLed.textContent = startTimeText;
+    lastRenderedStartTimeText = startTimeText;
+  }
+  if (timerLed && timerText && timerText !== lastRenderedTimerText) {
+    timerLed.textContent = timerText;
+    lastRenderedTimerText = timerText;
+  }
+  if (labelEl && timerLabel && timerLabel !== lastRenderedTimerLabel) {
+    labelEl.textContent = timerLabel;
+    lastRenderedTimerLabel = timerLabel;
+  }
+
+  const mode = (status === 'COUNTDOWN_30S' || status === 'COUNTDOWN_60S')
+    ? 'COUNTDOWN'
+    : (status === 'RACING' ? 'RACING' : 'WAITING');
+
+  if (mode !== lastRenderedClockMode) {
+    lastRenderedClockMode = mode;
+    if (mode === 'COUNTDOWN') {
+      if (labelEl) labelEl.className = 'text-[9px] font-black uppercase tracking-wider text-amber-400 mb-0.5';
+      if (timerLed) timerLed.className = 'font-neon text-3xl md:text-4xl neon-active-amber relative tracking-widest text-center select-none';
+      if (timerBox) timerBox.className = 'neon-panel-amber px-5 py-1 rounded-xl relative flex items-center justify-center min-w-[165px]';
+    } else {
+      if (labelEl) labelEl.className = 'text-[9px] font-black uppercase tracking-widest text-cyan-300 mb-0.5';
+      if (timerLed) timerLed.className = 'font-neon text-3xl md:text-4xl neon-active-blue relative tracking-widest text-center select-none';
+      if (timerBox) timerBox.className = 'neon-panel px-5 py-1 rounded-xl relative flex items-center justify-center min-w-[165px]';
+    }
+  }
+
+  if (lastClockStatus === 'COUNTDOWN_30S' && status === 'RACING') {
+    triggerGameStartGunCelebration();
+  }
+  lastClockStatus = status || lastClockStatus;
+}
+
+function hydrateDeltaTrails(entities, cacheMap, maxLen) {
+  if (!Array.isArray(entities)) return;
+  entities.forEach(ent => {
+    if (!ent || !ent.id) return;
+    if (Array.isArray(ent.trail)) {
+      cacheMap.set(ent.id, ent.trail.slice(-maxLen));
+      return;
+    }
+    let cached = (ent.trailLength === 0) ? [] : (cacheMap.get(ent.id) || []);
+    if (ent.lastTrailPoint) {
+      const lp = cached[cached.length - 1];
+      const np = ent.lastTrailPoint;
+      if (!lp || lp.time !== np.time || lp.lat !== np.lat || lp.lon !== np.lon) {
+        cached = cached.concat([np]);
+        if (cached.length > maxLen) cached = cached.slice(-maxLen);
+      }
+    }
+    cacheMap.set(ent.id, cached);
+    ent.trail = cached;
+  });
+}
+
+function getGameBoatSvg(p) {
+  const color = p.color || '#00f0ff';
+  const heading = p.heading || 0;
+  const isGennaker = !!p.isGennakerHoisted;
+  const mainSheet = Math.max(8, Math.min(80, p.mainSheetAngle !== undefined ? p.mainSheetAngle : 25));
+  const jibSheet = Math.max(8, Math.min(70, p.jibSheetAngle !== undefined ? p.jibSheetAngle : 25));
+  const rudderAngle = Math.max(-35, Math.min(35, p.rudderAngle !== undefined ? p.rudderAngle : 0));
+
+  const twd = (gameEngineState && gameEngineState.wind) ? gameEngineState.wind.direction : TRUE_WIND_FROM;
+  const relWind = ((twd - heading + 540) % 360) - 180;
+  const sailSide = relWind < 0 ? 1 : -1;
+
+  const boomRad = sailSide * (mainSheet * Math.PI / 180);
+  const boomX = 18 + Math.sin(boomRad) * 22;
+  const boomY = 16 + Math.cos(boomRad) * 22;
+  const bellyX = 18 + Math.sin(boomRad * 0.55) * 12 + sailSide * 2.2;
+  const bellyY = 16 + Math.cos(boomRad * 0.55) * 12;
+
+  const jibRad = sailSide * (jibSheet * Math.PI / 180);
+  const jibClewX = 18 + Math.sin(jibRad) * 13;
+  const jibClewY = 4 + Math.cos(jibRad) * 13;
+
+  const rudRad = rudderAngle * Math.PI / 180;
+  const rudX = 18 + Math.sin(rudRad) * 8.5;
+  const rudY = 43 + Math.cos(rudRad) * 8.5;
+
+  let gennakerHtml = '';
+  if (isGennaker) {
+    const genGradId = `genGrad_${String(p.id).replace(/[^a-zA-Z0-9]/g, '_')}`;
+    const genClewX = 18 + sailSide * 18;
+    const genClewY = 11;
+    gennakerHtml = `
+      <defs>
+        <linearGradient id="${genGradId}" x1="${sailSide > 0 ? '0%' : '100%'}" y1="0%" x2="${sailSide > 0 ? '100%' : '0%'}" y2="100%">
+          <stop offset="0%" stop-color="#ff007f" />
+          <stop offset="50%" stop-color="#ffaa00" />
+          <stop offset="100%" stop-color="#00f0ff" />
+        </linearGradient>
+      </defs>
+      <line x1="18" y1="4" x2="18" y2="-4" stroke="#0f172a" stroke-width="2.2" stroke-linecap="round"/>
+      <circle cx="18" cy="-4" r="1.4" fill="#38bdf8"/>
+      <path d="M 18,-4 C ${18 + sailSide * 16},-8 ${18 + sailSide * 26},3 ${genClewX},${genClewY} C ${18 + sailSide * 12},16 18,15 18,15 Z"
+            fill="url(#${genGradId})" stroke="#ffffff" stroke-width="1.2"
+            style="filter: drop-shadow(${sailSide * 2}px 2px 4px rgba(0,0,0,0.6));" />
+      <path d="M 18,-4 Q ${18 + sailSide * 12},4 ${genClewX},${genClewY}" stroke="rgba(255,255,255,0.9)" stroke-width="1.0" stroke-dasharray="2.5, 2" fill="none"/>
+    `;
+  }
+
+  const isInNoGo = (Math.abs(relWind) < 45.0) || !!p.isLuffing;
+
+  return `
+    <div class="yacht-marker-container flex items-center justify-center pointer-events-auto" style="transform: rotate(${heading}deg); width:36px; height:54px; overflow: visible;">
+      <svg width="36" height="54" viewBox="0 0 36 54" fill="none" xmlns="http://www.w3.org/2000/svg" style="overflow: visible;" overflow="visible">
+        <path d="M 18,3 L 7.05,-23.42 A 28.6 28.6 0 0 1 28.95,-23.42 Z"
+              fill="${isInNoGo ? 'rgba(244,63,94,0.36)' : 'rgba(244,63,94,0.18)'}"
+              stroke="${isInNoGo ? '#f43f5e' : 'rgba(244,63,94,0.65)'}"
+              stroke-width="0.9" stroke-dasharray="2.5, 1.5" />
+        <path d="M 18 3 C 27 10, 28 36, 25 43 L 11 43 C 8 36, 9 10, 18 3 Z"
+              fill="${color}" stroke="#ffffff" stroke-width="1.4" style="filter: drop-shadow(0 0 6px ${color}80);"/>
+        <path d="M 14 27 L 22 27 L 21 41 L 15 41 Z" fill="#0f172a" opacity="0.85" />
+        ${isGennaker ? '' : `<path d="M 18 4 Q ${18 + sailSide * 5} 9 ${jibClewX} ${jibClewY} L 18 16 Z" fill="rgba(255,255,255,0.96)" stroke="#38bdf8" stroke-width="0.9" />`}
+        <path d="M 18 16 Q ${bellyX} ${bellyY} ${boomX} ${boomY} L 18 36 Z" fill="rgba(255,255,255,0.95)" stroke="${color}" stroke-width="1.1" />
+        <line x1="18" y1="16" x2="${boomX}" y2="${boomY}" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round" />
+        <circle cx="18" cy="16" r="2.0" fill="#ffffff" stroke="#0f172a" stroke-width="0.9" />
+        <line x1="18" y1="43" x2="${rudX}" y2="${rudY}" stroke="#38bdf8" stroke-width="2.8" stroke-linecap="round" />
+        <circle cx="18" cy="43" r="1.6" fill="#ffffff" stroke="#0f172a" stroke-width="0.7" />
+        ${gennakerHtml}
+      </svg>
+    </div>
+  `;
+}
+
+function getGameBoatMarkerHtml(p) {
+  const speedKnots = (p.speedKnots !== undefined ? p.speedKnots : 0.0);
+  const speedStr = `${speedKnots.toFixed(1)}kts`;
+  let badgeHtml = '';
+  const posLabel = p.pointOfSail || '풍상';
+  let labelText = `${p.name}-${posLabel}-${speedStr}`;
+  let borderColor = p.color || '#38bdf8';
+  const dotColor = p.color || '#38bdf8';
+
+  if (p.finishRank) {
+    badgeHtml = `<div class="absolute -top-11 left-1/2 -translate-x-1/2 px-2.5 py-0.5 rounded-lg bg-emerald-600/35 border border-white/60 text-[10px] font-black text-white whitespace-nowrap shadow-xl backdrop-blur-[2px] overlay-text-shadow flex items-center space-x-1 z-50 pointer-events-none"><span>🏁</span><span>${p.finishRank}위 골인 (${p.elapsedSeconds}s)</span></div>`;
+    labelText = `${p.name}-🏆${p.finishRank}위(${speedStr})`;
+    borderColor = '#10b981';
+  } else if (p.isOcs) {
+    badgeHtml = `<div class="absolute -top-12 left-1/2 -translate-x-1/2 px-2.5 py-1 rounded-xl bg-gradient-to-r from-red-600/35 via-rose-600/35 to-amber-600/35 border-2 border-white/70 text-[11px] font-black text-white whitespace-nowrap shadow-2xl backdrop-blur-[2px] overlay-text-shadow flex items-center space-x-1.5 z-50 animate-bounce pointer-events-none"><span class="text-xs">⚠️</span><span>OCS 반칙! (출발선 후방 복귀)</span></div>`;
+    labelText = `${p.name}-⚠️OCS(${speedStr})`;
+    borderColor = '#ef4444';
+  } else if (p.isPenalized) {
+    const degRemaining = Math.max(0, Math.round(360 - (p.penaltyRotatedDeg || 0)));
+    badgeHtml = `<div class="absolute -top-12 left-1/2 -translate-x-1/2 px-2.5 py-1 rounded-xl bg-gradient-to-r from-amber-600/35 via-orange-600/35 to-red-600/35 border-2 border-amber-300/70 text-[11px] font-black text-white whitespace-nowrap shadow-2xl backdrop-blur-[2px] overlay-text-shadow flex items-center space-x-1.5 z-50 animate-pulse pointer-events-none"><span class="text-xs">⚠️</span><span>360° 벌칙 회항 (${degRemaining}° 남음)</span></div>`;
+    labelText = `${p.name}-⚠️360°(${degRemaining}°)-${speedStr}`;
+    borderColor = '#f59e0b';
+  } else if (p.isDraggedByBus) {
+    const remSec = (p.draggedRemainingSec !== undefined ? p.draggedRemainingSec : 5.0).toFixed(1);
+    badgeHtml = `<div class="absolute -top-12 left-1/2 -translate-x-1/2 px-2.5 py-1 rounded-xl bg-gradient-to-r from-purple-700/35 via-indigo-700/35 to-rose-700/35 border-2 border-purple-300/70 text-[11px] font-black text-white whitespace-nowrap shadow-2xl backdrop-blur-[2px] overlay-text-shadow flex items-center space-x-1.5 z-50 animate-bounce pointer-events-none"><span class="text-xs">🚌</span><span>한강버스 흡입! (${remSec}s)</span></div>`;
+    labelText = `${p.name}-🚌버스흡입(${speedStr})`;
+    borderColor = '#a855f7';
+  } else if (p.inNoGo) {
+    if (speedKnots <= 0.05) {
+      badgeHtml = `<div class="absolute -top-12 left-1/2 -translate-x-1/2 px-2.5 py-1 rounded-xl bg-gradient-to-r from-red-700/35 via-rose-700/35 to-slate-900/35 border-2 border-rose-400/70 text-[11px] font-black text-white whitespace-nowrap shadow-2xl backdrop-blur-[2px] overlay-text-shadow flex items-center space-x-1.5 z-50 animate-pulse pointer-events-none"><span class="text-xs">🚫</span><span>노고존 정지 (0.0kts)</span></div>`;
+      labelText = `${p.name}-🚫노고존(0.0k)`;
+      borderColor = '#f43f5e';
+    } else {
+      const remSec = Math.max(0, 5.0 - (p.noGoTimeSec || 0)).toFixed(1);
+      badgeHtml = `<div class="absolute -top-12 left-1/2 -translate-x-1/2 px-2.5 py-1 rounded-xl bg-gradient-to-r from-amber-600/35 to-rose-600/35 border-2 border-amber-300/70 text-[11px] font-black text-white whitespace-nowrap shadow-2xl backdrop-blur-[2px] overlay-text-shadow flex items-center space-x-1.5 z-50 pointer-events-none"><span class="text-xs">⚠️</span><span>노고존 감속 (${remSec}s)</span></div>`;
+      labelText = `${p.name}-⚠️노고존-${speedStr}`;
+      borderColor = '#f59e0b';
+    }
+  }
+
+  return `
+    <div class="relative flex items-center justify-center pointer-events-auto cursor-pointer" onclick="inspectGamePlayer('${p.id}')">
+      ${badgeHtml}
+      ${getGameBoatSvg(p)}
+      <div class="absolute left-6 -top-3 px-2 py-0.5 rounded-full border text-[10px] font-extrabold text-white whitespace-nowrap shadow-xl flex items-center space-x-1.5 z-40 pointer-events-none backdrop-blur-[2px] overlay-text-shadow" style="border-color: ${borderColor}; background-color: rgba(2, 6, 23, 0.18);">
+        <span class="w-2 h-2 rounded-full animate-pulse" style="background-color: ${dotColor};"></span>
+        <span class="text-white font-extrabold tracking-tight">${labelText}</span>
+      </div>
+    </div>
+  `;
+}
+
+function getHangangBusSvg(bus) {
+  const heading = bus.heading || 0;
+  return `
+    <div class="hangang-bus-container flex items-center justify-center pointer-events-auto" style="transform: rotate(${heading}deg); width:72px; height:135px; overflow: visible;">
+      <svg width="72" height="135" viewBox="0 0 72 135" fill="none" xmlns="http://www.w3.org/2000/svg" style="overflow: visible;" overflow="visible">
+        <path d="M 12 125 C 6 150 -2 175 -14 200 M 24 125 C 18 150 10 175 2 200" stroke="rgba(255,255,255,0.75)" stroke-width="3.0" stroke-linecap="round" stroke-dasharray="5, 3" />
+        <path d="M 60 125 C 66 150 74 175 86 200 M 48 125 C 54 150 62 175 70 200" stroke="rgba(255,255,255,0.75)" stroke-width="3.0" stroke-linecap="round" stroke-dasharray="5, 3" />
+        <path d="M 36 122 L 36 185" stroke="rgba(56,189,248,0.75)" stroke-width="4.0" stroke-linecap="round" stroke-dasharray="4, 4" />
+        <path d="M 18 10 C 23 25, 25 110, 24 124 L 12 124 C 11 110, 13 25, 18 10 Z" fill="#003da5" stroke="#ffffff" stroke-width="1.2" />
+        <path d="M 54 10 C 49 25, 47 110, 48 124 L 60 124 C 61 110, 59 25, 54 10 Z" fill="#003da5" stroke="#ffffff" stroke-width="1.2" />
+        <path d="M 18 20 C 18 13, 54 13, 54 20 L 56 118 C 56 122, 16 122, 16 118 Z" fill="#ffffff" stroke="#003da5" stroke-width="1.5" style="filter: drop-shadow(0 4px 10px rgba(0,0,0,0.6));" />
+        <path d="M 22 22 C 25 17, 47 17, 50 22 L 52 35 L 20 35 Z" fill="#0f172a" stroke="#00e5ff" stroke-width="1.1" />
+        <path d="M 24 24 C 28 20, 44 20, 48 24 L 49 32 L 23 32 Z" fill="#38bdf8" opacity="0.75" />
+        <rect x="17" y="37" width="38" height="3" fill="#003da5" />
+        <rect x="17" y="41" width="38" height="1.8" fill="#00e5ff" />
+        <rect x="18" y="46" width="6" height="56" rx="2" fill="#0f172a" stroke="#00e5ff" stroke-width="0.8" />
+        <rect x="48" y="46" width="6" height="56" rx="2" fill="#0f172a" stroke="#00e5ff" stroke-width="0.8" />
+        <rect x="27" y="46" width="18" height="54" rx="4" fill="#f1f5f9" stroke="#94a3b8" stroke-width="1.0" />
+        <text x="36" y="82" fill="#003da5" font-size="6.5" font-weight="900" text-anchor="middle">한강버스</text>
+        <text x="36" y="90" fill="#0284c7" font-size="4.2" font-weight="800" text-anchor="middle">HANGANG BUS</text>
+        <circle cx="16" cy="22" r="2.2" fill="#ef4444" />
+        <circle cx="56" cy="22" r="2.2" fill="#22c55e" />
+      </svg>
+    </div>
+  `;
+}
+
+function getHangangBusMarkerHtml(bus) {
+  return `
+    <div class="relative flex items-center justify-center pointer-events-auto cursor-pointer">
+      ${getHangangBusSvg(bus)}
+      <div class="absolute -top-10 left-1/2 -translate-x-1/2 px-2.5 py-1 rounded-xl bg-gradient-to-r from-blue-950/35 via-sky-900/35 to-indigo-950/35 border-2 border-cyan-400/75 text-[11px] font-black text-white whitespace-nowrap shadow-2xl backdrop-blur-[2px] overlay-text-shadow flex items-center space-x-1.5 z-50 pointer-events-none">
+        <span class="text-xs">🚌</span>
+        <span class="text-cyan-300 font-extrabold">${bus.name}</span>
+        <span class="text-white">(${bus.destination}행 ${bus.speedKnots ? bus.speedKnots.toFixed(1) : '16.0'}k)</span>
+      </div>
+    </div>
+  `;
+}
+
+function renderHangangBuses(buses) {
+  const activeIds = new Set(buses.filter(b => b.active).map(b => b.id));
+  for (const id in hangangBusMarkers) {
+    if (!activeIds.has(id)) {
+      try { map.removeLayer(hangangBusMarkers[id]); } catch (_) {}
+      delete hangangBusMarkers[id];
+    }
+  }
+  for (const id in hangangBusDangerZones) {
+    if (!activeIds.has(id)) {
+      try { map.removeLayer(hangangBusDangerZones[id]); } catch (_) {}
+      delete hangangBusDangerZones[id];
+    }
+  }
+
+  buses.forEach(bus => {
+    if (!bus.active) return;
+    let marker = hangangBusMarkers[bus.id];
+    let dangerZone = hangangBusDangerZones[bus.id];
+    const html = getHangangBusMarkerHtml(bus);
+
+    if (!marker) {
+      marker = L.marker([bus.lat, bus.lon], {
+        icon: L.divIcon({ html, className: 'hangang-bus-div-icon', iconSize: [72, 135], iconAnchor: [36, 67] }),
+        zIndexOffset: 920
+      }).addTo(map);
+      hangangBusMarkers[bus.id] = marker;
+
+      dangerZone = L.circle([bus.lat, bus.lon], {
+        radius: 50.0,
+        color: '#a855f7',
+        weight: 2,
+        dashArray: '5, 5',
+        fillColor: '#c084fc',
+        fillOpacity: 0.12
+      }).addTo(map);
+      dangerZone.bindTooltip(`⚠️ ${bus.name} 50m 접근 금지 구역 (항주파 흡입)`, { permanent: false, direction: 'top' });
+      hangangBusDangerZones[bus.id] = dangerZone;
+    } else {
+      marker.setLatLng([bus.lat, bus.lon]);
+      marker.setIcon(L.divIcon({ html, className: 'hangang-bus-div-icon', iconSize: [72, 135], iconAnchor: [36, 67] }));
+      if (dangerZone) dangerZone.setLatLng([bus.lat, bus.lon]);
+    }
+  });
+}
+
+function renderGamePlayers(players) {
+  const activeIds = new Set(players.map(p => p.id));
+  for (const id in gamePlayerMarkers) {
+    if (!activeIds.has(id)) {
+      try { map.removeLayer(gamePlayerMarkers[id]); } catch (_) {}
+      delete gamePlayerMarkers[id];
+      if (gamePlayerTrails[id]) {
+        try { map.removeLayer(gamePlayerTrails[id]); } catch (_) {}
+        delete gamePlayerTrails[id];
+      }
+    }
+  }
+
+  players.forEach(p => {
+    let marker = gamePlayerMarkers[p.id];
+    const newHtml = getGameBoatMarkerHtml(p);
+    const stateKey = `${p.heading}_${p.rudderAngle}_${p.mainSheetAngle}_${p.jibSheetAngle}_${p.isGennakerHoisted}_${(p.speedKnots || 0).toFixed(1)}_${p.isOcs}_${p.isPenalized}_${p.penaltyRotatedDeg}_${p.finishRank}_${p.inNoGo}_${Math.floor(p.noGoTimeSec || 0)}_${p.pointOfSail}_${p.isDraggedByBus}_${Math.floor((p.draggedRemainingSec || 0) * 10)}`;
+
+    if (!marker) {
+      marker = L.marker([p.lat, p.lon], {
+        icon: L.divIcon({ className: 'game-yacht-marker-div', iconSize: [36, 54], iconAnchor: [18, 27], html: newHtml }),
+        zIndexOffset: 850
+      }).addTo(map);
+      marker._lastStateKey = stateKey;
+      gamePlayerMarkers[p.id] = marker;
+    } else {
+      marker.setLatLng([p.lat, p.lon]);
+      if (marker._lastStateKey !== stateKey) {
+        const el = marker.getElement();
+        if (el) el.innerHTML = newHtml;
+        else marker.setIcon(L.divIcon({ className: 'game-yacht-marker-div', iconSize: [36, 54], iconAnchor: [18, 27], html: newHtml }));
+        marker._lastStateKey = stateKey;
+      }
+    }
+
+    if (p.trail && p.trail.length > 0) {
+      renderGamePlayerTrail(p, isFullTrailMode);
+    }
+  });
+}
+
+function renderGamePlayerTrail(p, isFull) {
+  if (!p || !p.id) return;
+  const boatColor = p.color || '#00f0ff';
+
+  if (isFull) {
+    if (gamePlayerTrails[p.id] && typeof gamePlayerTrails[p.id].clearLayers === 'function') {
+      try { map.removeLayer(gamePlayerTrails[p.id]); } catch (_) {}
+      delete gamePlayerTrails[p.id];
+    }
+    const latlngs = (p.trail || []).map(pt => [pt.lat, pt.lon]);
+    if (latlngs.length < 2) return;
+    if (!gamePlayerTrails[p.id]) {
+      gamePlayerTrails[p.id] = L.polyline(latlngs, { color: boatColor, weight: 3.0, opacity: 0.85 }).addTo(map);
+    } else {
+      gamePlayerTrails[p.id].setLatLngs(latlngs);
+    }
+  } else {
+    if (gamePlayerTrails[p.id] && typeof gamePlayerTrails[p.id].setLatLngs === 'function') {
+      try { map.removeLayer(gamePlayerTrails[p.id]); } catch (_) {}
+      delete gamePlayerTrails[p.id];
+    }
+    const raw = p.trail || [];
+    const pts = p.lat && p.lon ? [{ lat: p.lat, lon: p.lon, dist: 0 }] : [];
+    const maxDistM = 100.0;
+    let cumDist = 0;
+    const cosLat = p.lat ? Math.cos(p.lat * Math.PI / 180) : 0.7927;
+
+    for (let i = raw.length - 1; i >= 0; i--) {
+      const prev = pts[pts.length - 1];
+      const cur = raw[i];
+      const segDist = Math.hypot((cur.lat - prev.lat) * 111000, (cur.lon - prev.lon) * 111000 * cosLat);
+      if (segDist < 0.15) continue;
+      if (cumDist + segDist >= maxDistM) {
+        const ratio = Math.max(0, Math.min(1, (maxDistM - cumDist) / segDist));
+        pts.push({ lat: prev.lat + ratio * (cur.lat - prev.lat), lon: prev.lon + ratio * (cur.lon - prev.lon), dist: maxDistM });
+        break;
+      }
+      cumDist += segDist;
+      pts.push({ lat: cur.lat, lon: cur.lon, dist: cumDist });
+    }
+    if (pts.length < 2) return;
+
+    let lg = gamePlayerTrails[p.id];
+    if (!lg || typeof lg.clearLayers !== 'function') {
+      lg = L.layerGroup().addTo(map);
+      gamePlayerTrails[p.id] = lg;
+    } else {
+      lg.clearLayers();
+    }
+
+    for (let i = 0; i < pts.length - 1; i++) {
+      const p1 = pts[i];
+      const p2 = pts[i + 1];
+      const t = Math.max(0, Math.min(1, ((p1.dist + p2.dist) * 0.5) / maxDistM));
+      L.polyline([[p1.lat, p1.lon], [p2.lat, p2.lon]], {
+        color: boatColor,
+        weight: parseFloat(Math.max(1.2, 3.2 - 1.8 * t).toFixed(2)),
+        opacity: parseFloat(Math.max(0.04, 0.90 * Math.pow(1.0 - t, 1.4)).toFixed(3)),
+        lineCap: 'round',
+        lineJoin: 'round'
+      }).addTo(lg);
+    }
+  }
+}
+
+function renderGameLeaderboard(players) {
+  const container = document.getElementById('leaderboardList');
+  if (!container) return;
+  container.innerHTML = '';
+
+  const isRaceEnded = (gameEngineState && (gameEngineState.status === 'FINISHED' || gameEngineState.status === 'STOPPED'));
+  const finishedCount = players.filter(p => p.finishRank || p.status === 'FINISHED').length;
+
+  const fleetBadge = document.getElementById('fleetCountBadge');
+  if (fleetBadge) {
+    fleetBadge.textContent = isRaceEnded
+      ? `경기종료 (${finishedCount}/${players.length})`
+      : (finishedCount > 0 ? `게이머 ${players.length}척 (${finishedCount} 완주)` : `게이머 ${players.length}척`);
+  }
+
+  const miniSummary = document.getElementById('leaderboardMiniSummary');
+  if (miniSummary) {
+    if (isRaceEnded) {
+      miniSummary.textContent = '• 경기종료';
+      miniSummary.className = 'text-[10px] font-black text-emerald-400 ml-1 inline';
+    } else if (finishedCount > 0) {
+      miniSummary.textContent = `• ${finishedCount}척 골인`;
+      miniSummary.className = 'text-[10px] font-black text-amber-300 ml-1 inline';
+    } else {
+      miniSummary.textContent = '';
+      miniSummary.className = 'hidden';
+    }
+  }
+
+  if (players.length === 0) {
+    container.innerHTML = '<div class="text-center text-xs text-slate-300 py-6">우측 <span class="text-purple-300 font-bold">입장 QR</span>로<br>스마트폰 리모콘을 연결하세요.</div>';
+    return;
+  }
+
+  const sorted = [...players].sort((a, b) => {
+    if (a.finishRank && b.finishRank) return a.finishRank - b.finishRank;
+    if (a.finishRank) return -1;
+    if (b.finishRank) return 1;
+    return (a.rank || 999) - (b.rank || 999);
+  });
+
+  sorted.forEach((p, idx) => {
+    const item = document.createElement('div');
+    item.className = 'py-1.5 px-2 flex items-center justify-between text-xs hover:bg-slate-900/35 rounded cursor-pointer transition';
+    item.onclick = () => inspectGamePlayer(p.id);
+
+    const hasFinished = !!(p.finishRank || p.status === 'FINISHED');
+    const finishTimeStr = hasFinished ? formatGameRaceTime(p.elapsedSeconds) : null;
+
+    let statusBadge = '';
+    if (hasFinished) {
+      statusBadge = `<div class="text-right flex flex-col items-end"><span class="px-1.5 py-0.2 rounded text-[10px] font-black bg-emerald-950/40 text-emerald-300 border border-emerald-500/70">골인 #${p.finishRank || p.rank}</span><span class="text-[10px] font-mono font-black text-amber-300">${finishTimeStr || '--:--.-'}</span></div>`;
+    } else if (isRaceEnded) {
+      statusBadge = `<span class="px-1.5 py-0.2 rounded text-[10px] font-black bg-slate-800/40 text-slate-300 border border-slate-600/60">DNF</span>`;
+    } else if (p.isDraggedByBus) {
+      statusBadge = `<span class="px-1.5 py-0.2 rounded text-[10px] font-black bg-purple-950/40 text-purple-300 border border-purple-500/70 animate-pulse">🚌 버스흡입</span>`;
+    } else if (p.isGatePenalized) {
+      statusBadge = `<span class="px-1.5 py-0.2 rounded text-[10px] font-black bg-rose-950/40 text-rose-300 border border-rose-500/70 animate-pulse">⚠️ Gate</span>`;
+    } else if (p.isOcs) {
+      statusBadge = `<span class="px-1.5 py-0.2 rounded text-[10px] font-black bg-red-950/40 text-red-300 border border-red-500/70 animate-pulse">OCS</span>`;
+    } else if (p.isPenalized) {
+      statusBadge = `<span class="px-1.5 py-0.2 rounded text-[10px] font-black bg-amber-950/40 text-amber-300 border border-amber-500/70 animate-pulse">360° (${p.penaltyRotatedDeg || 0}°)</span>`;
+    } else {
+      const posText = p.pointOfSail ? `<span class="text-[9px] font-black px-1 py-0.5 rounded bg-slate-800/40 text-amber-300 border border-slate-600/60 mr-1">${p.pointOfSail}</span>` : '';
+      statusBadge = `<div class="flex items-center justify-end">${posText}<span class="text-[10px] text-cyan-300 font-bold">${p.legName || '대기'}</span></div>`;
+    }
+
+    const rankNumber = p.finishRank || p.rank || (idx + 1);
+    let rankBadgeStyle = 'w-5 h-5 rounded-md bg-slate-800/40 border border-slate-600/60 text-slate-200 font-bold text-[10px] flex items-center justify-center shrink-0';
+    if (p.hasActivePenalty) rankBadgeStyle = 'w-5 h-5 rounded-md bg-rose-950/45 border border-rose-500/70 text-rose-300 font-black text-[10px] flex items-center justify-center shrink-0';
+    else if (rankNumber === 1 && hasFinished) rankBadgeStyle = 'w-5 h-5 rounded-md bg-amber-500/25 border border-amber-400 text-amber-300 font-black text-[10px] flex items-center justify-center shrink-0';
+    else if (hasFinished) rankBadgeStyle = 'w-5 h-5 rounded-md bg-emerald-950/40 border border-emerald-500/70 text-emerald-300 font-black text-[10px] flex items-center justify-center shrink-0';
+
+    item.innerHTML = `
+      <div class="flex items-center space-x-2 truncate mr-1">
+        <div class="${rankBadgeStyle}">${rankNumber}</div>
+        <div class="w-2.5 h-2.5 rounded-full flex-shrink-0" style="background-color: ${p.color};"></div>
+        <div class="truncate">
+          <span class="font-extrabold text-white text-xs">${p.name}</span>
+          <span class="text-[10px] text-slate-300 ml-1 font-mono">${(p.speedKnots || 0).toFixed(1)}k</span>
+        </div>
+      </div>
+      <div class="flex-shrink-0">${statusBadge}</div>
+    `;
+    container.appendChild(item);
+  });
+}
+
+function inspectGamePlayer(playerId) {
+  if (!gameEngineState || !gameEngineState.players) return;
+  const p = gameEngineState.players.find(x => x.id === playerId);
+  if (!p) return;
+  const card = document.getElementById('inspectorCard');
+  if (!card) return;
+
+  document.getElementById('inspectorClassBadge').textContent = '🎮 J/80 게임';
+  document.getElementById('inspectorSailNo').textContent = p.sailNo || 'GM';
+  document.getElementById('inspectorName').innerHTML = `${p.name} <span class="text-xs font-normal" style="color:${p.color}">(${p.colorName || ''})</span>`;
+  document.getElementById('inspectorSpeed').textContent = `${(p.speedKnots || 0).toFixed(1)} kts`;
+  document.getElementById('inspectorHeading').textContent = `${p.heading || 0}°`;
+
+  let stText = '출발 대기중';
+  if (p.finishRank || p.status === 'FINISHED') stText = `🏆 #${p.finishRank || p.rank}위 완주 (${formatGameRaceTime(p.elapsedSeconds)})`;
+  else if (p.isDraggedByBus) stText = '🚌 한강버스 항주파 흡입 중';
+  else if (p.isGatePenalized) stText = '⚠️ Gate 통과 반칙 (외곽 회항 필요)';
+  else if (p.isOcs) stText = '⚠️ OCS 반칙 (출발선 후방 복귀 필요)';
+  else if (p.isPenalized) stText = `⚠️ 360° 벌칙 회항 (${p.penaltyRotatedDeg || 0}° / 360°)`;
+  else if (p.status === 'RACING') stText = `레이싱 중 (${p.legName || 'Leg ' + p.leg}) [${p.rank}위]`;
+
+  document.getElementById('inspectorScore').textContent = stText;
+  card.classList.remove('hidden');
+}
+
+function closeInspector() {
+  const card = document.getElementById('inspectorCard');
+  if (card) card.classList.add('hidden');
+}
