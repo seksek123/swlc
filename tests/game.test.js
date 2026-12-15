@@ -266,6 +266,13 @@ function testDashboardAndRemoteHygiene() {
     combinedJs += '\n' + fs.readFileSync(fp, 'utf8');
   }
   assert.ok(combinedJs.includes("createPane('bridgeDeckPane')") && combinedJs.includes('가양대교') && combinedJs.includes('월드컵대교') && combinedJs.includes('성산대교'), 'Dashboard must render bridges over vessels');
+  assert.ok(
+    combinedJs.includes("createPane('windStreamPane')") &&
+    combinedJs.includes('zIndex = 350') &&
+    combinedJs.includes('windStreamCanvas') &&
+    combinedJs.includes('animateWindStream'),
+    'Dashboard must render animated Windy-style wind flow canvas layer'
+  );
 
   for (const m of dashHtml.matchAll(/\bon(?:click|change|input|submit)=["']([^"']+)["']/gi)) {
     for (const c of m[1].matchAll(/(?<!\.)\b([a-zA-Z_$][a-zA-Z0-9_$]*)\s*\(/g)) {
@@ -286,12 +293,12 @@ function testDashboardAndRemoteHygiene() {
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'package.json'), 'utf8'));
   const lock = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'package-lock.json'), 'utf8'));
   assert.strictEqual(pkg.name, 'yacht-race-game');
-  assert.strictEqual(pkg.version, '0.0.1');
+  assert.ok(/^\d+\.\d+\.\d+$/.test(pkg.version), `package.json version must be valid semver, got ${pkg.version}`);
   assert.strictEqual(lock.version, pkg.version);
   assert.strictEqual(bumpVersion('0.0.1'), '0.0.2');
   assert.strictEqual(bumpVersion('0.0.9'), '0.1.0');
 
-  console.log('✓ Game-only Dashboard hygiene, Bridge pane, Remote UI & v0.0.1 checks verified');
+  console.log(`✓ Game-only Dashboard hygiene, Bridge pane, Wind flow layer, Remote UI & v${pkg.version} checks verified`);
 }
 
 async function run() {

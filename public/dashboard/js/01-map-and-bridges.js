@@ -498,3 +498,163 @@ function renderLandHazardZones() {
 
 recomputeWindVectors();
 L.control.zoom({ position: 'bottomright' }).addTo(map);
+
+// ========================================================
+// WINDY.COM-STYLE ANIMATED WIND FLOW LAYER
+// Renders faint streamlet arrows on river surface flowing along TRUE_WIND_FROM & TRUE_WIND_SPEED
+// ========================================================
+let windCanvas = null;
+let windCtx = null;
+const WIND_PARTICLE_COUNT = 105;
+const windParticles = [];
+
+function initWindStreamLayer() {
+  if (typeof document === 'undefined' || !map || !map.createPane) return;
+
+  map.createPane('windStreamPane');
+  const windStreamPane = map.getPane('windStreamPane');
+  if (!windStreamPane) return;
+
+  windStreamPane.style.zIndex = 350; // Above satellite/OSM tiles (200), below lines/vessels (400/600) and bridges (640)
+  windStreamPane.style.pointerEvents = 'none';
+
+  windCanvas = document.createElement('canvas');
+  windCanvas.id = 'windStreamCanvas';
+  windCanvas.style.position = 'absolute';
+  windCanvas.style.top = '0';
+  windCanvas.style.left = '0';
+  windCanvas.style.pointerEvents = 'none';
+  windStreamPane.appendChild(windCanvas);
+  windCtx = (windCanvas.getContext && typeof windCanvas.getContext === 'function')
+    ? windCanvas.getContext('2d')
+    : null;
+  if (!windCtx || !map.on) return;
+
+  function syncWindCanvasSize() {
+    if (!map || !windCanvas || !windCtx) return;
+    const size = map.getSize();
+    if (!size || size.x === 0) return;
+    const topLeft = map.containerPointToLayerPoint([0, 0]);
+    if (L.DomUtil && L.DomUtil.setPosition) {
+      L.DomUtil.setPosition(windCanvas, topLeft);
+    }
+    windCanvas.width = size.x;
+    windCanvas.height = size.y;
+  }
+
+  function resetWindParticle(p, isInitial) {
+    if (!map || !map.getBounds) return;
+    const bounds = map.getBounds();
+    const south = bounds.getSouth();
+    const north = bounds.getNorth();
+    const west = bounds.getWest();
+    const east = bounds.getEast();
+    const latPad = (north - south) * 0.18;
+    const lonPad = (east - west) * 0.18;
+
+    p.lat = (south - latPad) + Math.random() * ((north + latPad) - (south - latPad));
+    p.lon = (west - lonPad) + Math.random() * ((east + lonPad) - (west - lonPad));
+    p.maxAge = 65 + Math.floor(Math.random() * 55);
+    p.age = isInitial ? Math.floor(Math.random() * p.maxAge) : 0;
+    p.speedMult = 0.82 + Math.random() * 0.36;
+    p.lengthPx = 15 + Math.random() * 9;
+    p.lineWidth = 1.1 + Math.random() * 0.5;
+  }
+
+  map.on('move', syncWindCanvasSize);
+  map.on('zoom', syncWindCanvasSize);
+  map.on('resize', syncWindCanvasSize);
+  map.on('viewreset', syncWindCanvasSize);
+  syncWindCanvasSize();
+
+  for (let i = 0; i < WIND_PARTICLE_COUNT; i++) {
+    const p = {};
+    resetWindParticle(p, true);
+    windParticles.push(p);
+  }
+
+  function animateWindStream() {
+    if (!windCtx || !windCanvas || windCanvas.width === 0) {
+      if (typeof requestAnimationFrame === 'function') requestAnimationFrame(animateWindStream);
+      return;
+    }
+
+    windCtx.clearRect(0, 0, windCanvas.width, windCanvas.height);
+
+    const flowDeg = ((TRUE_WIND_FROM || 317.0) + 180) % 360;
+    const flowRad = flowDeg * Math.PI / 180;
+    const flowSin = Math.sin(flowRad);
+    const flowCos = Math.cos(flowRad);
+
+    const wsKts = Math.max(4.0, Math.min(25.0, TRUE_WIND_SPEED || 12.0));
+    const baseStepM = (wsKts * 0.514444 * 0.05) * 1.35;
+
+    const screenVx = flowSin;
+    const screenVy = -flowCos;
+    const headAngle = Math.atan2(screenVy, screenVx);
+
+    for (let i = 0; i < windParticles.length; i++) {
+      const p = windParticles[i];
+      const stepM = baseStepM * p.speedMult;
+      p.lat += (stepM * flowCos) / 111000;
+      p.lon += (stepM * flowSin) / (111000 * 0.7927);
+      p.age++;
+
+      if (p.age >= p.maxAge) {
+        resetWindParticle(p, false);
+        continue;
+      }
+
+      const ptHead = map.latLngToContainerPoint([p.lat, p.lon]);
+      if (ptHead.x < -60 || ptHead.x > windCanvas.width + 60 || ptHead.y < -60 || ptHead.y > windCanvas.height + 60) {
+        resetWindParticle(p, false);
+        continue;
+      }
+
+      const u = p.age / p.maxAge;
+      const dissolveAlpha = Math.sin(Math.PI * u) * 0.42;
+      if (dissolveAlpha <= 0.015) continue;
+
+      const tailX = ptHead.x - screenVx * p.lengthPx;
+      const tailY = ptHead.y - screenVy * p.lengthPx;
+
+      const grad = windCtx.createLinearGradient(tailX, tailY, ptHead.x, ptHead.y);
+      grad.addColorStop(0, 'rgba(186, 230, 253, 0)');
+      grad.addColorStop(0.65, `rgba(186, 230, 253, ${dissolveAlpha * 0.65})`);
+      grad.addColorStop(1, `rgba(224, 242, 254, ${dissolveAlpha})`);
+
+      windCtx.strokeStyle = grad;
+      windCtx.lineWidth = p.lineWidth;
+      windCtx.lineCap = 'round';
+      windCtx.beginPath();
+      windCtx.moveTo(tailX, tailY);
+      windCtx.lineTo(ptHead.x, ptHead.y);
+      windCtx.stroke();
+
+      const arrowLen = 4.8;
+      const arrowAngle = 0.43;
+      const leftX = ptHead.x - arrowLen * Math.cos(headAngle - arrowAngle);
+      const leftY = ptHead.y - arrowLen * Math.sin(headAngle - arrowAngle);
+      const rightX = ptHead.x - arrowLen * Math.cos(headAngle + arrowAngle);
+      const rightY = ptHead.y - arrowLen * Math.sin(headAngle + arrowAngle);
+
+      windCtx.strokeStyle = `rgba(240, 249, 255, ${dissolveAlpha * 0.95})`;
+      windCtx.lineWidth = Math.max(1.0, p.lineWidth * 0.85);
+      windCtx.beginPath();
+      windCtx.moveTo(leftX, leftY);
+      windCtx.lineTo(ptHead.x, ptHead.y);
+      windCtx.lineTo(rightX, rightY);
+      windCtx.stroke();
+    }
+
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(animateWindStream);
+    }
+  }
+
+  if (typeof requestAnimationFrame === 'function') {
+    requestAnimationFrame(animateWindStream);
+  }
+}
+
+initWindStreamLayer();
