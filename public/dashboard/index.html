@@ -318,9 +318,17 @@
         </div>
 
         <div id="qrHubBody" class="flex flex-col items-center pt-2">
-          <p class="text-[11px] text-slate-200 font-bold mb-2 text-center">스마트폰 카메라로 스캔해 게임에 참가하세요</p>
-          <div id="remoteQrWrapper" class="w-[144px] h-[144px] bg-white rounded-xl p-2 flex items-center justify-center shadow-xl overflow-hidden">
-            <div id="remoteQrCode" class="w-[128px] h-[128px] flex items-center justify-center"></div>
+          <div class="w-full grid grid-cols-2 gap-1 bg-slate-900/45 border border-slate-700/50 rounded-lg p-0.5 mb-2">
+            <button id="btnQrModeTunnel" onclick="setQrMode('tunnel')" class="py-1 text-[10px] font-black rounded-md transition bg-purple-600 text-white shadow" title="외부 망/LTE/5G 접속용 Cloudflare 터널 주소">
+              ☁️ 인터넷(터널)
+            </button>
+            <button id="btnQrModeLan" onclick="setQrMode('lan')" class="py-1 text-[10px] font-bold rounded-md transition text-slate-300 hover:text-white" title="같은 Wi-Fi 네트워크 초고속 직접 접속">
+              📶 같은 Wi-Fi
+            </button>
+          </div>
+          <p id="qrHelpText" class="text-[11px] text-slate-200 font-bold mb-2 text-center">스마트폰 카메라로 스캔해 참가하세요</p>
+          <div id="remoteQrWrapper" class="w-[172px] h-[172px] bg-white rounded-xl p-3.5 flex items-center justify-center shadow-xl overflow-hidden">
+            <div id="remoteQrCode" class="w-[144px] h-[144px] flex items-center justify-center"></div>
           </div>
           <button onclick="copyRemoteUrl()" class="mt-2.5 w-full py-1.5 text-xs font-black rounded-lg bg-purple-950/55 hover:bg-purple-900/75 text-purple-100 border border-purple-400/60 transition flex items-center justify-center space-x-1.5 active:scale-95 shadow">
             <i class="fa-regular fa-copy text-xs"></i>

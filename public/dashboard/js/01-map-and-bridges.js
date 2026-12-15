@@ -505,7 +505,7 @@ L.control.zoom({ position: 'bottomright' }).addTo(map);
 // ========================================================
 let windCanvas = null;
 let windCtx = null;
-const WIND_PARTICLE_COUNT = 105;
+const WIND_PARTICLE_COUNT = 95;
 const windParticles = [];
 
 function initWindStreamLayer() {
@@ -557,8 +557,8 @@ function initWindStreamLayer() {
     p.maxAge = 65 + Math.floor(Math.random() * 55);
     p.age = isInitial ? Math.floor(Math.random() * p.maxAge) : 0;
     p.speedMult = 0.82 + Math.random() * 0.36;
-    p.lengthPx = 15 + Math.random() * 9;
-    p.lineWidth = 1.1 + Math.random() * 0.5;
+    p.lengthPx = 36 + Math.random() * 20;
+    p.lineWidth = 2.6 + Math.random() * 1.1;
   }
 
   map.on('move', syncWindCanvasSize);
@@ -612,7 +612,7 @@ function initWindStreamLayer() {
       }
 
       const u = p.age / p.maxAge;
-      const dissolveAlpha = Math.sin(Math.PI * u) * 0.42;
+      const dissolveAlpha = Math.sin(Math.PI * u) * 0.68;
       if (dissolveAlpha <= 0.015) continue;
 
       const tailX = ptHead.x - screenVx * p.lengthPx;
@@ -620,26 +620,29 @@ function initWindStreamLayer() {
 
       const grad = windCtx.createLinearGradient(tailX, tailY, ptHead.x, ptHead.y);
       grad.addColorStop(0, 'rgba(186, 230, 253, 0)');
-      grad.addColorStop(0.65, `rgba(186, 230, 253, ${dissolveAlpha * 0.65})`);
+      grad.addColorStop(0.55, `rgba(186, 230, 253, ${dissolveAlpha * 0.72})`);
       grad.addColorStop(1, `rgba(224, 242, 254, ${dissolveAlpha})`);
 
       windCtx.strokeStyle = grad;
       windCtx.lineWidth = p.lineWidth;
       windCtx.lineCap = 'round';
+      windCtx.lineJoin = 'round';
       windCtx.beginPath();
       windCtx.moveTo(tailX, tailY);
       windCtx.lineTo(ptHead.x, ptHead.y);
       windCtx.stroke();
 
-      const arrowLen = 4.8;
-      const arrowAngle = 0.43;
+      const arrowLen = 10.5;
+      const arrowAngle = 0.48;
       const leftX = ptHead.x - arrowLen * Math.cos(headAngle - arrowAngle);
       const leftY = ptHead.y - arrowLen * Math.sin(headAngle - arrowAngle);
       const rightX = ptHead.x - arrowLen * Math.cos(headAngle + arrowAngle);
       const rightY = ptHead.y - arrowLen * Math.sin(headAngle + arrowAngle);
 
-      windCtx.strokeStyle = `rgba(240, 249, 255, ${dissolveAlpha * 0.95})`;
-      windCtx.lineWidth = Math.max(1.0, p.lineWidth * 0.85);
+      windCtx.strokeStyle = `rgba(240, 249, 255, ${dissolveAlpha})`;
+      windCtx.lineWidth = Math.max(2.2, p.lineWidth * 0.95);
+      windCtx.lineCap = 'round';
+      windCtx.lineJoin = 'round';
       windCtx.beginPath();
       windCtx.moveTo(leftX, leftY);
       windCtx.lineTo(ptHead.x, ptHead.y);

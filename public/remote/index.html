@@ -518,11 +518,15 @@
       const playerName = nameInput || `선수-${Math.floor(Math.random() * 90 + 10)}`;
       localStorage.setItem('swlc_player_name', playerName);
 
-      sendWsMessage({
-        type: 'GAME_JOIN',
-        playerId,
-        name: playerName
-      });
+      if (!ws || ws.readyState === WebSocket.CLOSED || ws.readyState === WebSocket.CLOSING) {
+        connectWs();
+      } else if (ws.readyState === WebSocket.OPEN) {
+        sendWsMessage({
+          type: 'GAME_JOIN',
+          playerId,
+          name: playerName
+        });
+      }
 
       // Switch to Controller screen
       document.getElementById('joinScreen').classList.add('hidden');

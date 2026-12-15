@@ -198,6 +198,17 @@ async function testLiveGameServer() {
     assert.strictEqual(trailRes.status, 200);
     assert.strictEqual(trailRes.json.isFullTrailMode, false);
 
+    // Direct /remote HTTP 200 without 301 redirect & /api/tunnel LAN fallback info
+    const directRemote = await httpRequest(port, 'GET', '/remote');
+    assert.strictEqual(directRemote.status, 200, 'GET /remote must return HTTP 200 directly without redirect');
+    const tunnelRes = await httpRequest(port, 'GET', '/api/tunnel');
+    assert.strictEqual(tunnelRes.status, 200);
+    assert.strictEqual(tunnelRes.json.registered, false);
+    if (tunnelRes.json.lanRemoteUrl) {
+      assert.ok(!tunnelRes.json.lanRemoteUrl.includes('localhost'), 'lanRemoteUrl must never contain localhost');
+      assert.ok(tunnelRes.json.lanRemoteUrl.endsWith('/remote'));
+    }
+
     // 5. Pages & local assets all serve HTTP 200 (and /tracker must NOT exist as app page)
     const assetUrls = new Set(['/shared/hanRiverShore.js']);
     for (const p of ['/dashboard/', '/remote/']) {
@@ -270,9 +281,21 @@ function testDashboardAndRemoteHygiene() {
     combinedJs.includes("createPane('windStreamPane')") &&
     combinedJs.includes('zIndex = 350') &&
     combinedJs.includes('windStreamCanvas') &&
-    combinedJs.includes('animateWindStream'),
-    'Dashboard must render animated Windy-style wind flow canvas layer'
+    combinedJs.includes('animateWindStream') &&
+    combinedJs.includes('arrowLen = 10.5') &&
+    combinedJs.includes('p.lengthPx = 36'),
+    'Dashboard must render bold, elongated Windy-style wind flow arrows'
   );
+  assert.ok(
+    combinedJs.includes('width: 144') &&
+    combinedJs.includes('QRCode.CorrectLevel.L') &&
+    combinedJs.includes('setQrMode') &&
+    combinedJs.includes('startTunnelPolling') &&
+    combinedJs.includes('isLoopbackHostUrl'),
+    'QR Hub must use large scan-friendly QR (144px, Level L), tunnel polling, and LAN/Tunnel modes without localhost QR'
+  );
+  const twCss = fs.readFileSync(path.join(ROOT_DIR, 'public/vendor/tailwind/tailwind.min.css'), 'utf8');
+  assert.ok(twCss.includes('172px') && twCss.includes('144px'), 'Compiled Tailwind CSS must contain updated QR frame sizing utilities');
 
   for (const m of dashHtml.matchAll(/\bon(?:click|change|input|submit)=["']([^"']+)["']/gi)) {
     for (const c of m[1].matchAll(/(?<!\.)\b([a-zA-Z_$][a-zA-Z0-9_$]*)\s*\(/g)) {

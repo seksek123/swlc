@@ -95,17 +95,17 @@ const tunnelService = new TunnelService({
   }
 });
 
-// Middleware & Static Routes
+// Middleware & Direct Page Routes (Registered BEFORE express.static so /remote never 301-redirects)
 app.use(express.json({ limit: '5mb' }));
 app.use(express.urlencoded({ extended: true, limit: '5mb' }));
-app.use(express.static(path.join(__dirname, 'public')));
 app.get('/shared/hanRiverShore.js', (req, res) => {
   res.sendFile(path.join(__dirname, 'src', 'engine', 'hanRiverShore.js'));
 });
 
 app.get('/', (req, res) => res.redirect('/dashboard/'));
-app.get('/dashboard', (req, res) => res.sendFile(path.join(__dirname, 'public', 'dashboard', 'index.html')));
-app.get('/remote', (req, res) => res.sendFile(path.join(__dirname, 'public', 'remote', 'index.html')));
+app.get(['/dashboard', '/dashboard/'], (req, res) => res.sendFile(path.join(__dirname, 'public', 'dashboard', 'index.html')));
+app.get(['/remote', '/remote/'], (req, res) => res.sendFile(path.join(__dirname, 'public', 'remote', 'index.html')));
+app.use(express.static(path.join(__dirname, 'public')));
 
 // Initialize Course Context & Game Engine (Always Active)
 const courseContext = new CourseContext({ marksFile: MARKS_FILE });
