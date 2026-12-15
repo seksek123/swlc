@@ -328,11 +328,24 @@ function getGameBoatMarkerHtml(p) {
   `;
 }
 
-function getHangangBusSvg(bus) {
+function getHangangBusIconMetrics() {
+  const z = (typeof map !== 'undefined' && map && typeof map.getZoom === 'function') ? map.getZoom() : 16;
+  const scale = Math.max(0.45, Math.min(2.0, Math.pow(2, z - 16)));
+  const width = Math.round(44 * scale);
+  const height = Math.round(82 * scale);
+  return {
+    width,
+    height,
+    anchorX: Math.round(width / 2),
+    anchorY: Math.round(height / 2)
+  };
+}
+
+function getHangangBusSvg(bus, width = 44, height = 82) {
   const heading = bus.heading || 0;
   return `
-    <div class="hangang-bus-container flex items-center justify-center pointer-events-auto" style="transform: rotate(${heading}deg); width:72px; height:135px; overflow: visible;">
-      <svg width="72" height="135" viewBox="0 0 72 135" fill="none" xmlns="http://www.w3.org/2000/svg" style="overflow: visible;" overflow="visible">
+    <div class="hangang-bus-container flex items-center justify-center pointer-events-auto" style="transform: rotate(${heading}deg); width:${width}px; height:${height}px; overflow: visible;">
+      <svg width="${width}" height="${height}" viewBox="0 0 72 135" fill="none" xmlns="http://www.w3.org/2000/svg" style="overflow: visible;" overflow="visible">
         <path d="M 12 125 C 6 150 -2 175 -14 200 M 24 125 C 18 150 10 175 2 200" stroke="rgba(255,255,255,0.75)" stroke-width="3.0" stroke-linecap="round" stroke-dasharray="5, 3" />
         <path d="M 60 125 C 66 150 74 175 86 200 M 48 125 C 54 150 62 175 70 200" stroke="rgba(255,255,255,0.75)" stroke-width="3.0" stroke-linecap="round" stroke-dasharray="5, 3" />
         <path d="M 36 122 L 36 185" stroke="rgba(56,189,248,0.75)" stroke-width="4.0" stroke-linecap="round" stroke-dasharray="4, 4" />
@@ -355,20 +368,32 @@ function getHangangBusSvg(bus) {
   `;
 }
 
-function getHangangBusMarkerHtml(bus) {
+function getHangangBusMarkerHtml(bus, width = 44, height = 82) {
   return `
     <div class="relative flex items-center justify-center pointer-events-auto cursor-pointer">
-      ${getHangangBusSvg(bus)}
+      ${getHangangBusSvg(bus, width, height)}
       <div class="absolute -top-10 left-1/2 -translate-x-1/2 px-2.5 py-1 rounded-xl bg-gradient-to-r from-blue-950/35 via-sky-900/35 to-indigo-950/35 border-2 border-cyan-400/75 text-[11px] font-black text-white whitespace-nowrap shadow-2xl backdrop-blur-[2px] overlay-text-shadow flex items-center space-x-1.5 z-50 pointer-events-none">
         <span class="text-xs">🚌</span>
         <span class="text-cyan-300 font-extrabold">${bus.name}</span>
-        <span class="text-white">(${bus.destination}행 ${bus.speedKnots ? bus.speedKnots.toFixed(1) : '16.0'}k)</span>
+        <span class="text-white">(${bus.destination}행 ${bus.speedKnots ? bus.speedKnots.toFixed(1) : '17.6'}k)</span>
       </div>
     </div>
   `;
 }
 
+function ensureHangangBusZoomListener() {
+  if (typeof map !== 'undefined' && map && typeof map.on === 'function' && !window._hangangBusZoomBound) {
+    window._hangangBusZoomBound = true;
+    map.on('zoomend', () => {
+      if (typeof gameEngineState !== 'undefined' && gameEngineState && Array.isArray(gameEngineState.hangangBuses)) {
+        renderHangangBuses(gameEngineState.hangangBuses);
+      }
+    });
+  }
+}
+
 function renderHangangBuses(buses) {
+  ensureHangangBusZoomListener();
   const activeIds = new Set(buses.filter(b => b.active).map(b => b.id));
   for (const id in hangangBusMarkers) {
     if (!activeIds.has(id)) {
@@ -383,33 +408,51 @@ function renderHangangBuses(buses) {
     }
   }
 
+  const metrics = getHangangBusIconMetrics();
+
   buses.forEach(bus => {
     if (!bus.active) return;
     let marker = hangangBusMarkers[bus.id];
     let dangerZone = hangangBusDangerZones[bus.id];
-    const html = getHangangBusMarkerHtml(bus);
+    const dangerRadiusM = bus.dangerRadiusM || 85.0;
+    const html = getHangangBusMarkerHtml(bus, metrics.width, metrics.height);
 
     if (!marker) {
       marker = L.marker([bus.lat, bus.lon], {
-        icon: L.divIcon({ html, className: 'hangang-bus-div-icon', iconSize: [72, 135], iconAnchor: [36, 67] }),
-        zIndexOffset: 920
+        icon: L.divIcon({
+          html,
+          className: 'hangang-bus-div-icon',
+          iconSize: [metrics.width, metrics.height],
+          iconAnchor: [metrics.anchorX, metrics.anchorY]
+        }),
+        zIndexOffset: 880
       }).addTo(map);
       hangangBusMarkers[bus.id] = marker;
 
       dangerZone = L.circle([bus.lat, bus.lon], {
-        radius: 50.0,
+        radius: dangerRadiusM,
         color: '#a855f7',
         weight: 2,
         dashArray: '5, 5',
         fillColor: '#c084fc',
-        fillOpacity: 0.12
+        fillOpacity: 0.14
       }).addTo(map);
-      dangerZone.bindTooltip(`⚠️ ${bus.name} 50m 접근 금지 구역 (항주파 흡입)`, { permanent: false, direction: 'top' });
+      dangerZone.bindTooltip(`⚠️ ${bus.name} ${Math.round(dangerRadiusM)}m 접근 금지 구역 (항주파 흡입)`, { permanent: false, direction: 'top' });
       hangangBusDangerZones[bus.id] = dangerZone;
     } else {
       marker.setLatLng([bus.lat, bus.lon]);
-      marker.setIcon(L.divIcon({ html, className: 'hangang-bus-div-icon', iconSize: [72, 135], iconAnchor: [36, 67] }));
-      if (dangerZone) dangerZone.setLatLng([bus.lat, bus.lon]);
+      marker.setIcon(L.divIcon({
+        html,
+        className: 'hangang-bus-div-icon',
+        iconSize: [metrics.width, metrics.height],
+        iconAnchor: [metrics.anchorX, metrics.anchorY]
+      }));
+      if (dangerZone) {
+        dangerZone.setLatLng([bus.lat, bus.lon]);
+        if (typeof dangerZone.getRadius === 'function' && dangerZone.getRadius() !== dangerRadiusM) {
+          dangerZone.setRadius(dangerRadiusM);
+        }
+      }
     }
   });
 }
@@ -435,7 +478,7 @@ function renderGamePlayers(players) {
     if (!marker) {
       marker = L.marker([p.lat, p.lon], {
         icon: L.divIcon({ className: 'game-yacht-marker-div', iconSize: [36, 54], iconAnchor: [18, 27], html: newHtml }),
-        zIndexOffset: 850
+        zIndexOffset: 950
       }).addTo(map);
       marker._lastStateKey = stateKey;
       gamePlayerMarkers[p.id] = marker;

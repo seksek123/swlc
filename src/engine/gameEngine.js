@@ -81,6 +81,9 @@ const HANGANG_BUS_FAIRWAY = {
   worldcup: { lat: 37.5535, lon: 126.8920, name: '월드컵대교' }
 };
 
+const HANGANG_BUS_SPEED_KNOTS = 17.6;     // +10% from 16.0 knots
+const HANGANG_BUS_DANGER_RADIUS_M = 85.0; // Uniform danger zone radius for 1st and all subsequent buses
+
 class GameEngine {
   constructor(raceManager, broadcastCallback) {
     this.raceManager = raceManager;
@@ -110,7 +113,7 @@ class GameEngine {
 
   /**
    * Initialize Infinite Sequential Hangang Bus loop for Game Mode:
-   * - Speed: 16.0 knots (reduced by 20% from 20.0 knots as requested)
+   * - Speed: 17.6 knots (+10% from 16.0 knots)
    * - Traverses along the western fairway between Gayang Bridge and Worldcup Bridge.
    * - Infinite appearance: Alternates direction (Gayang <-> Worldcup) continuously until match ends.
    * - Strictly ONE bus active at a time in the race area (zero overlap or crossing).
@@ -137,7 +140,7 @@ class GameEngine {
     const firstBus = {
       id: `hangang_bus_1`,
       name: `한강버스 1호`,
-      subtitle: `${originName} ➡️ ${destName} (16.0kts)`,
+      subtitle: `${originName} ➡️ ${destName} (${HANGANG_BUS_SPEED_KNOTS.toFixed(1)}kts)`,
       origin: originName,
       destination: destName,
       startCoord: { lat: start.lat, lon: start.lon },
@@ -145,12 +148,12 @@ class GameEngine {
       lat: start.lat,
       lon: start.lon,
       heading: heading,
-      speedKnots: 16.0,
+      speedKnots: HANGANG_BUS_SPEED_KNOTS,
       active: false,
       completed: false,
       spawnDelaySec: firstDelay,
       trail: [],
-      dangerRadiusM: 50.0
+      dangerRadiusM: HANGANG_BUS_DANGER_RADIUS_M
     };
 
     // Alternate direction for next bus
@@ -158,7 +161,7 @@ class GameEngine {
     this.nextBusSpawnTimer = null;
     this.hangangBuses = [firstBus];
 
-    console.log(`[HangangBus] 🚌 Infinite Hangang Bus loop initialized (16.0kts). Bus 1 departs at ${firstDelay.toFixed(1)}s (${firstBus.subtitle}). Will continue infinitely until race ends.`);
+    console.log(`[HangangBus] 🚌 Infinite Hangang Bus loop initialized (${HANGANG_BUS_SPEED_KNOTS.toFixed(1)}kts, radius ${HANGANG_BUS_DANGER_RADIUS_M}m). Bus 1 departs at ${firstDelay.toFixed(1)}s (${firstBus.subtitle}). Will continue infinitely until race ends.`);
   }
 
   /**
@@ -183,7 +186,7 @@ class GameEngine {
     const newBus = {
       id: `hangang_bus_${this.busCounter}`,
       name: `한강버스 ${this.busCounter}호`,
-      subtitle: `${originName} ➡️ ${destName} (16.0kts)`,
+      subtitle: `${originName} ➡️ ${destName} (${HANGANG_BUS_SPEED_KNOTS.toFixed(1)}kts)`,
       origin: originName,
       destination: destName,
       startCoord: { lat: start.lat, lon: start.lon },
@@ -191,12 +194,12 @@ class GameEngine {
       lat: start.lat,
       lon: start.lon,
       heading: heading,
-      speedKnots: 16.0,
+      speedKnots: HANGANG_BUS_SPEED_KNOTS,
       active: true,
       completed: false,
       spawnDelaySec: this.raceTimerSec,
       trail: [{ lat: start.lat, lon: start.lon, time: Date.now() }],
-      dangerRadiusM: 50.0
+      dangerRadiusM: HANGANG_BUS_DANGER_RADIUS_M
     };
 
     // Alternate direction for the bus after this one
@@ -231,7 +234,7 @@ class GameEngine {
   }
 
   /**
-   * Update Hangang Bus movement along fairway at constant 16.0 knots
+   * Update Hangang Bus movement along fairway at constant 17.6 knots
    * Enforces sequential single-bus presence in race area and infinite continuity until race ends.
    */
   updateHangangBuses(dt, dtEff, now) {
@@ -251,7 +254,7 @@ class GameEngine {
         currentBus.lat = currentBus.startCoord.lat;
         currentBus.lon = currentBus.startCoord.lon;
         currentBus.trail = [{ lat: currentBus.lat, lon: currentBus.lon, time: now }];
-        console.log(`[HangangBus] 🚌 ${currentBus.name} (${currentBus.subtitle}) DEPARTED from ${currentBus.origin} towards ${currentBus.destination} (16.0 kts)!`);
+        console.log(`[HangangBus] 🚌 ${currentBus.name} (${currentBus.subtitle}) DEPARTED from ${currentBus.origin} towards ${currentBus.destination} (${(currentBus.speedKnots || HANGANG_BUS_SPEED_KNOTS).toFixed(1)} kts)!`);
         this.broadcast({
           type: 'BUS_DEPARTURE_EVENT',
           data: { busId: currentBus.id, busName: currentBus.name, origin: currentBus.origin, destination: currentBus.destination, heading: currentBus.heading, speedKnots: currentBus.speedKnots }
@@ -259,7 +262,7 @@ class GameEngine {
       }
     }
 
-    // 2. Advance active bus movement at fixed 16.0 knots
+    // 2. Advance active bus movement at fixed speed (17.6 knots)
     if (currentBus && currentBus.active) {
       const distM = (currentBus.speedKnots * 0.514444) * dtEff;
       const cosLat = Math.cos(currentBus.lat * Math.PI / 180);
@@ -531,6 +534,8 @@ class GameEngine {
       isDraggedByBus: false,     // True when dragged by Hangang Bus wake
       draggedRemainingSec: 0,    // 5.0s countdown
       draggedHeading: 0,         // Heading along which boat is dragged
+      draggedSpeedKnots: HANGANG_BUS_SPEED_KNOTS,
+      draggedSideSign: 1,
       draggedBusName: null,      // Name of bus that caught the boat
       draggedImmunitySec: 0,     // Immunity cooldown after release
       hasActivePenalty: false,   // True if any penalty active -> drops to last place in rank
@@ -637,6 +642,8 @@ class GameEngine {
       p.isDraggedByBus = false;
       p.draggedRemainingSec = 0;
       p.draggedHeading = 0;
+      p.draggedSpeedKnots = HANGANG_BUS_SPEED_KNOTS;
+      p.draggedSideSign = 1;
       p.draggedBusName = null;
       p.draggedImmunitySec = 0;
       p.penaltySignedDeg = 0;
@@ -750,6 +757,8 @@ class GameEngine {
       p.isDraggedByBus = false;
       p.draggedRemainingSec = 0;
       p.draggedHeading = 0;
+      p.draggedSpeedKnots = HANGANG_BUS_SPEED_KNOTS;
+      p.draggedSideSign = 1;
       p.draggedBusName = null;
       p.draggedImmunitySec = 0;
       p.hasActivePenalty = false;
@@ -802,12 +811,23 @@ class GameEngine {
   }
 
   /**
+   * Place a wake-dragged boat onto the outer side-aft wake of the Hangang Bus so it is never buried under the hull.
+   */
+  _applyBusWakeOffset(player, bus, targetDistM) {
+    const wakeAngleRad = (((bus.heading + (player.draggedSideSign || 1) * 105 + 360) % 360) * Math.PI) / 180;
+    const cosLat = Math.cos(bus.lat * Math.PI / 180);
+    player.lat = bus.lat + (targetDistM * Math.cos(wakeAngleRad)) / 111000;
+    player.lon = bus.lon + (targetDistM * Math.sin(wakeAngleRad)) / (111000 * cosLat);
+    clampToRiverSafeWater(player, this.raceManager.marks, 10.0);
+  }
+
+  /**
    * Synchronize composite penalty flags and reason by priority without wiping other active penalties
    */
   syncPenaltyState(player) {
     player.hasActivePenalty = !!(player.isOcs || player.isPenalized || player.isGatePenalized || player.isDraggedByBus);
     if (player.isDraggedByBus) {
-      player.penaltyReason = `한강버스(${player.draggedBusName || '한강버스'}) 50m 접근 페널티: 5초간 진행방향으로 끌려감`;
+      player.penaltyReason = `한강버스(${player.draggedBusName || '한강버스'}) ${Math.round(HANGANG_BUS_DANGER_RADIUS_M)}m 접근 페널티: 5초간 진행방향으로 끌려감`;
     } else if (player.isOcs) {
       player.penaltyReason = 'OCS (조기 출발 반칙 - 출발선 후방 복귀 필요)';
     } else if (player.isGatePenalized) {
@@ -861,20 +881,33 @@ class GameEngine {
       const prevLon = player.lon;
       const prevHeading = player.heading;
 
-      // 0. Hangang Bus 50m Proximity & Wake Dragging Penalty Check
+      // 0. Hangang Bus Proximity & Wake Dragging Penalty Check
       if (player.isDraggedByBus) {
         // Player is currently being dragged along Hangang Bus heading for 5.0 seconds
+        const dragSpeed = player.draggedSpeedKnots || HANGANG_BUS_SPEED_KNOTS;
         player.draggedRemainingSec -= dt;
         player.heading = player.draggedHeading;
         player.headingFloat = player.draggedHeading;
         player.rudderAngle = 0.0;
-        player.speedKnots = 16.0;
+        player.speedKnots = dragSpeed;
 
-        const dragDistM = (16.0 * 0.514444) * dtEff;
+        const dragDistM = (dragSpeed * 0.514444) * dtEff;
         const cosLat = Math.cos(player.lat * Math.PI / 180);
         player.lat += (dragDistM * Math.cos(player.draggedHeading * Math.PI / 180)) / 111000;
         player.lon += (dragDistM * Math.sin(player.draggedHeading * Math.PI / 180)) / (111000 * cosLat);
         clampToRiverSafeWater(player, this.raceManager.marks, 10.0);
+
+        if (this.hangangBuses) {
+          for (const bus of this.hangangBuses) {
+            if (!bus.active) continue;
+            const dangerRadius = bus.dangerRadiusM || HANGANG_BUS_DANGER_RADIUS_M;
+            const distNow = getDistanceMeters(player.lat, player.lon, bus.lat, bus.lon);
+            if (distNow < dangerRadius * 0.78) {
+              this._applyBusWakeOffset(player, bus, dangerRadius * 0.88);
+              break;
+            }
+          }
+        }
 
         if (player.draggedRemainingSec <= 0) {
           // 5 seconds penalty completed! Release player to resume racing freely
@@ -905,22 +938,32 @@ class GameEngine {
         } else if (this.hangangBuses) {
           for (const bus of this.hangangBuses) {
             if (!bus.active) continue;
+            const dangerRadius = bus.dangerRadiusM || HANGANG_BUS_DANGER_RADIUS_M;
             const distToBus = getDistanceMeters(player.lat, player.lon, bus.lat, bus.lon);
-            if (distToBus <= 50.0) {
+            if (distToBus <= dangerRadius) {
+              const relBrg = ((getBearing(bus.lat, bus.lon, player.lat, player.lon) - bus.heading + 540) % 360) - 180;
+              const sideSign = relBrg >= 0 ? 1 : -1;
               player.isDraggedByBus = true;
               player.draggedRemainingSec = 5.0; // 5.0 seconds
               player.draggedHeading = bus.heading;
+              player.draggedSideSign = sideSign;
+              player.draggedSpeedKnots = bus.speedKnots || HANGANG_BUS_SPEED_KNOTS;
               player.draggedBusName = bus.name;
-              player.speedKnots = bus.speedKnots || 16.0;
+              player.speedKnots = player.draggedSpeedKnots;
               player.heading = bus.heading;
               player.headingFloat = bus.heading;
               player.rudderAngle = 0.0;
               player.hasActivePenalty = true;
-              player.penaltyReason = `한강버스(${bus.name}) 50m 접근 페널티: 5초간 진행방향으로 끌려감`;
-              console.log(`[GameEngine] ⚠️ ${player.name} within ${distToBus.toFixed(1)}m of ${bus.name}! Dragging along ${bus.heading}° for 5.0s.`);
+              player.penaltyReason = `한강버스(${bus.name}) ${Math.round(dangerRadius)}m 접근 페널티: 5초간 진행방향으로 끌려감`;
+
+              if (distToBus < dangerRadius * 0.85) {
+                this._applyBusWakeOffset(player, bus, dangerRadius * 0.90);
+              }
+
+              console.log(`[GameEngine] ⚠️ ${player.name} within ${distToBus.toFixed(1)}m (<=${dangerRadius}m) of ${bus.name}! Dragging along ${bus.heading}° at ${player.speedKnots}kts for 5.0s.`);
               this.broadcast({
                 type: 'BUS_PENALTY_EVENT',
-                data: { playerId: player.id, playerName: player.name, busName: bus.name, distM: Math.round(distToBus), durationSec: 5.0 }
+                data: { playerId: player.id, playerName: player.name, busName: bus.name, distM: Math.round(distToBus), dangerRadiusM: Math.round(dangerRadius), durationSec: 5.0 }
               });
               break;
             }
@@ -1676,7 +1719,7 @@ class GameEngine {
       heading: b.heading,
       speedKnots: b.speedKnots,
       spawnDelaySec: b.spawnDelaySec,
-      dangerRadiusM: b.dangerRadiusM || 50.0
+      dangerRadiusM: b.dangerRadiusM || HANGANG_BUS_DANGER_RADIUS_M
     };
     const trailArr = b.trail || [];
     if (isDelta) {

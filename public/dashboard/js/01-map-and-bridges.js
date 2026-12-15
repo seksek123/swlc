@@ -612,7 +612,7 @@ function initWindStreamLayer() {
       }
 
       const u = p.age / p.maxAge;
-      const dissolveAlpha = Math.sin(Math.PI * u) * 0.68;
+      const dissolveAlpha = Math.sin(Math.PI * u) * 0.34;
       if (dissolveAlpha <= 0.015) continue;
 
       const tailX = ptHead.x - screenVx * p.lengthPx;

@@ -18,6 +18,7 @@ const vm = require('vm');
 const { execFileSync, spawn } = require('child_process');
 const WebSocket = require('ws');
 
+const { getDistanceMeters, getBearing } = require('../src/engine/lineCrossing');
 const { CourseContext } = require('../src/engine/courseContext');
 const GameEngine = require('../src/engine/gameEngine');
 const hanShoreNode = require('../src/engine/hanRiverShore');
@@ -247,6 +248,156 @@ async function testLiveGameServer() {
   }
 }
 
+function movePointMeters(lat, lon, bearingDeg, distM) {
+  const rad = (bearingDeg * Math.PI) / 180;
+  const cosLat = Math.cos((lat * Math.PI) / 180);
+  return {
+    lat: lat + (distM * Math.cos(rad)) / 111000,
+    lon: lon + (distM * Math.sin(rad)) / (111000 * cosLat)
+  };
+}
+
+function testCoursesAndHangangBus() {
+  const expectedTargets = {
+    L1: ['START', 'MARK1', 'MARK2', 'MARK4', 'MARK1', 'MARK2', 'FINISH'],
+    L2: ['START', 'MARK1', 'MARK2', 'MARK4', 'MARK1', 'MARK2', 'MARK4', 'MARK1', 'MARK2', 'FINISH']
+  };
+  const expectedMarkOrder = {
+    L1: ['mark1', 'mark2', 'mark4', 'mark1', 'mark2'],
+    L2: ['mark1', 'mark2', 'mark4', 'mark1', 'mark2', 'mark4', 'mark1', 'mark2']
+  };
+
+  for (const courseCode of ['L1', 'L2']) {
+    const ctx = new CourseContext();
+    const ge = new GameEngine(ctx, () => {});
+    try {
+      ge.setGameMode(true);
+      ge.setCourseType(courseCode);
+
+      const state = ge.getGameState();
+      assert.deepStrictEqual(
+        state.courseLegs.map(l => l.target),
+        expectedTargets[courseCode],
+        `${courseCode} course legs must match expected sequence`
+      );
+
+      const p = ge.joinPlayer(`p-${courseCode}`, `Tester-${courseCode}`);
+      ge.status = 'RACING';
+      ge.startTime = Date.now() - 1000;
+      p.status = 'RACING';
+
+      // Cross start line from pre-start side toward M1 -> advances Leg 1 -> Leg 2
+      const rc = ctx.marks.rc;
+      const pin = ctx.marks.pin;
+      const m1 = ctx.marks.mark1;
+      const midLat = (rc.lat + pin.lat) / 2;
+      const midLon = (rc.lon + pin.lon) / 2;
+      const toM1Brg = getBearing(midLat, midLon, m1.lat, m1.lon);
+      const preStart = movePointMeters(midLat, midLon, (toM1Brg + 180) % 360, 20);
+      const postStart = movePointMeters(midLat, midLon, toM1Brg, 20);
+      p.heading = Math.round(toM1Brg);
+      p.lat = postStart.lat;
+      p.lon = postStart.lon;
+      ge.evaluateGameRules(p, { lat: preStart.lat, lon: preStart.lon, time: 100 }, { lat: postStart.lat, lon: postStart.lon, time: 200 });
+      assert.strictEqual(p.leg, 2, `${courseCode}: forward start crossing must advance to Leg 2`);
+      assert.strictEqual(p.hasPassedStart, true);
+
+      // Simulate full sequential port-side rounding of every required mark
+      const marks = expectedMarkOrder[courseCode];
+      for (let i = 0; i < marks.length; i++) {
+        const markKey = marks[i];
+        const targetMark = ctx.marks[markKey];
+        const expectedLegBefore = i + 2;
+        assert.strictEqual(p.leg, expectedLegBefore, `${courseCode}: expected Leg ${expectedLegBefore} (${markKey}) before rounding`);
+
+        // Before rounding M2 on last lap (intermediate leg < totalLegs - 1), crossing Start/Finish line must trigger Gate penalty & NOT finish
+        if (i === 2) {
+          p.lat = postStart.lat;
+          p.lon = postStart.lon;
+          ge.evaluateGameRules(p, { lat: preStart.lat, lon: preStart.lon, time: 300 + i }, { lat: postStart.lat, lon: postStart.lon, time: 350 + i });
+          assert.notStrictEqual(p.status, 'FINISHED', `${courseCode}: must NOT finish prematurely on Leg ${expectedLegBefore}`);
+          assert.strictEqual(p.isGatePenalized, true, `${courseCode}: crossing closed Gate on Leg ${expectedLegBefore} must set Gate penalty`);
+
+          // Clear Gate penalty by sailing outside RC mark
+          const outsidePre = movePointMeters(rc.lat, rc.lon, 35, 35);
+          const outsidePost = movePointMeters(rc.lat, rc.lon, 55, 35);
+          p.lat = outsidePost.lat;
+          p.lon = outsidePost.lon;
+          ge.evaluateGameRules(p, { lat: outsidePre.lat, lon: outsidePre.lon, time: 360 + i }, { lat: outsidePost.lat, lon: outsidePost.lon, time: 380 + i });
+          assert.strictEqual(p.isGatePenalized, false, `${courseCode}: rounding outside RC must clear Gate penalty`);
+        }
+
+        // Next target coordinate for realistic heading check
+        const nextMarkKey = marks[i + 1];
+        const nextPos = nextMarkKey
+          ? ctx.marks[nextMarkKey]
+          : { lat: midLat, lon: midLon };
+        const headingTowardNext = getBearing(targetMark.lat, targetMark.lon, nextPos.lat, nextPos.lon);
+        // Place boat 25m perpendicular on the port-clearing side so bearing from boat to mark is heading - 90° (= 270° relative = Port beam)
+        const boatOffsetFromMarkBrg = (headingTowardNext + 90) % 360;
+        const roundPos = movePointMeters(targetMark.lat, targetMark.lon, boatOffsetFromMarkBrg, 25);
+        p.heading = Math.round(headingTowardNext);
+        p.lat = roundPos.lat;
+        p.lon = roundPos.lon;
+        ge.evaluateGameRules(p, { lat: roundPos.lat, lon: roundPos.lon, time: 500 + i * 20 }, { lat: roundPos.lat, lon: roundPos.lon, time: 510 + i * 20 });
+        assert.strictEqual(p.leg, expectedLegBefore + 1, `${courseCode}: port rounding ${markKey} must advance to Leg ${expectedLegBefore + 1}`);
+      }
+
+      assert.deepStrictEqual(p.marksRounded, marks, `${courseCode}: rounded marks must match exact sequence`);
+      assert.strictEqual(p.leg, expectedTargets[courseCode].length, `${courseCode}: must now be on final FINISH leg`);
+
+      // Cross Finish line on final leg -> must finish Race
+      p.lat = postStart.lat;
+      p.lon = postStart.lon;
+      ge.evaluateGameRules(p, { lat: preStart.lat, lon: preStart.lon, time: 900 }, { lat: postStart.lat, lon: postStart.lon, time: 950 });
+      assert.strictEqual(p.status, 'FINISHED', `${courseCode}: final Finish crossing must complete race`);
+      assert.strictEqual(p.finishRank, 1);
+      assert.strictEqual(ge.status, 'FINISHED');
+    } finally {
+      ge.destroy();
+    }
+  }
+
+  // Hangang Bus checks: 1st bus AND subsequent buses must both have 17.6kts & 85m danger radius + outer wake push
+  const busCtx = new CourseContext();
+  const busGe = new GameEngine(busCtx, () => {});
+  try {
+    busGe.setGameMode(true);
+    const firstBus = busGe.hangangBuses[0];
+    assert.strictEqual(firstBus.speedKnots, 17.6, 'First Hangang Bus speedKnots must be 17.6 (+10% from 16.0)');
+    assert.strictEqual(firstBus.dangerRadiusM, 85.0, 'First Hangang Bus dangerRadiusM must be 85.0');
+
+    const secondBus = busGe.spawnHangangBus(0);
+    assert.strictEqual(secondBus.speedKnots, 17.6, 'Subsequent Hangang Bus speedKnots must be 17.6');
+    assert.strictEqual(secondBus.dangerRadiusM, 85.0, 'Subsequent Hangang Bus dangerRadiusM must be 85.0');
+
+    const fullBus = busGe.getGameState().hangangBuses[0];
+    const tickBus = busGe.getGameTickState().hangangBuses[0];
+    assert.strictEqual(fullBus.speedKnots, 17.6);
+    assert.strictEqual(fullBus.dangerRadiusM, 85.0);
+    assert.strictEqual(tickBus.speedKnots, 17.6);
+    assert.strictEqual(tickBus.dangerRadiusM, 85.0);
+
+    // Place a player 10m from active bus center and run 1 physics step -> dragged at 17.6kts AND pushed out onto wake (>= 60m)
+    const rider = busGe.joinPlayer('wake-rider', 'WakeRider');
+    busGe.status = 'RACING';
+    rider.status = 'RACING';
+    const nearPos = movePointMeters(secondBus.lat, secondBus.lon, (secondBus.heading + 45) % 360, 10.0);
+    rider.lat = nearPos.lat;
+    rider.lon = nearPos.lon;
+    busGe.updatePhysics(0.05);
+
+    assert.strictEqual(rider.isDraggedByBus, true, 'Boat inside 85m radius must be caught by Hangang Bus wake');
+    assert.strictEqual(rider.speedKnots, 17.6, 'Dragged boat speed must equal 17.6kts');
+    const distAfterPush = getDistanceMeters(rider.lat, rider.lon, secondBus.lat, secondBus.lon);
+    assert.ok(distAfterPush >= 60.0, `Boat caught near bus center must be offset to outer wake (>=60m), got ${distAfterPush.toFixed(1)}m`);
+  } finally {
+    busGe.destroy();
+  }
+
+  console.log('✓ L1 (7-leg) & L2 (10-leg) courses + Hangang Bus 17.6kts & 85m wake-push verified');
+}
+
 function testDashboardAndRemoteHygiene() {
   const dashHtml = fs.readFileSync(path.join(ROOT_DIR, 'public/dashboard/index.html'), 'utf8');
   const dashCss = fs.readFileSync(path.join(ROOT_DIR, 'public/dashboard/css/dashboard.css'), 'utf8');
@@ -283,8 +434,23 @@ function testDashboardAndRemoteHygiene() {
     combinedJs.includes('windStreamCanvas') &&
     combinedJs.includes('animateWindStream') &&
     combinedJs.includes('arrowLen = 10.5') &&
-    combinedJs.includes('p.lengthPx = 36'),
-    'Dashboard must render bold, elongated Windy-style wind flow arrows'
+    combinedJs.includes('p.lengthPx = 36') &&
+    combinedJs.includes('Math.sin(Math.PI * u) * 0.34') &&
+    !combinedJs.includes('Math.sin(Math.PI * u) * 0.68'),
+    'Dashboard must render bold, elongated Windy-style wind flow arrows at 50% reduced opacity (0.34 peak)'
+  );
+  assert.ok(
+    combinedJs.includes('getHangangBusIconMetrics') &&
+    combinedJs.includes('bus.dangerRadiusM || 85.0') &&
+    combinedJs.includes('zIndexOffset: 880') &&
+    combinedJs.includes('zIndexOffset: 950') &&
+    combinedJs.includes("'17.6'"),
+    'Dashboard must render proportional Hangang Bus + 85m danger circle, 17.6kt label, and player zIndex > bus zIndex'
+  );
+  assert.ok(
+    combinedJs.includes('L1 코스 (Start➔M1➔M2➔M4➔M1➔M2➔피니시)') &&
+    combinedJs.includes('L2 코스 (Start➔M1➔M2➔M4➔M1➔M2➔M4➔M1➔M2➔피니시)'),
+    'Dashboard course summary must display exact L1 and L2 mark sequences'
   );
   assert.ok(
     combinedJs.includes('width: 144') &&
@@ -328,6 +494,7 @@ async function run() {
   console.log('=== [TEST] Standalone Yacht_Race_Game (v0.0.1) Verification ===\n');
   testCourseContextAndShore();
   testGameEngineUnits();
+  testCoursesAndHangangBus();
   await testLiveGameServer();
   testDashboardAndRemoteHygiene();
   console.log('\n>>> ALL YACHT_RACE_GAME VERIFICATION TESTS PASSED (100%)! <<<\n');
