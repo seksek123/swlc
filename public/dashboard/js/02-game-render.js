@@ -6,7 +6,7 @@ let gamePlayerMarkers = {};
 let gamePlayerTrails = {};
 let hangangBusMarkers = {};
 let hangangBusDangerZones = {};
-let isFullTrailMode = true;
+let isFullTrailMode = false;
 const gamePlayerTrailCache = new Map();
 const gameBusTrailCache = new Map();
 let latestRaceBriefing = null;
@@ -345,8 +345,8 @@ function getGameBoatMarkerHtml(p) {
 function getHangangBusIconMetrics() {
   const z = (typeof map !== 'undefined' && map && typeof map.getZoom === 'function') ? map.getZoom() : 16;
   const scale = Math.max(0.45, Math.min(2.0, Math.pow(2, z - 16)));
-  const width = Math.round(44 * scale);
-  const height = Math.round(82 * scale);
+  const width = Math.round(36 * scale);
+  const height = Math.round(66 * scale);
   return {
     width,
     height,
@@ -355,7 +355,7 @@ function getHangangBusIconMetrics() {
   };
 }
 
-function getHangangBusSvg(bus, width = 44, height = 82) {
+function getHangangBusSvg(bus, width = 36, height = 66) {
   const heading = bus.heading || 0;
   return `
     <div class="hangang-bus-container flex items-center justify-center pointer-events-auto" style="transform: rotate(${heading}deg); width:${width}px; height:${height}px; overflow: visible;">
@@ -382,7 +382,7 @@ function getHangangBusSvg(bus, width = 44, height = 82) {
   `;
 }
 
-function getHangangBusMarkerHtml(bus, width = 44, height = 82) {
+function getHangangBusMarkerHtml(bus, width = 36, height = 66) {
   return `
     <div class="relative flex items-center justify-center pointer-events-auto cursor-pointer">
       ${getHangangBusSvg(bus, width, height)}
@@ -428,7 +428,7 @@ function renderHangangBuses(buses) {
     if (!bus.active) return;
     let marker = hangangBusMarkers[bus.id];
     let dangerZone = hangangBusDangerZones[bus.id];
-    const dangerRadiusM = bus.dangerRadiusM || 85.0;
+    const dangerRadiusM = bus.dangerRadiusM || 68.0;
     const html = getHangangBusMarkerHtml(bus, metrics.width, metrics.height);
 
     if (!marker) {
@@ -535,7 +535,7 @@ function renderGamePlayerTrail(p, isFull) {
     }
     const raw = p.trail || [];
     const pts = p.lat && p.lon ? [{ lat: p.lat, lon: p.lon, dist: 0 }] : [];
-    const maxDistM = 100.0;
+    const maxDistM = 200.0;
     let cumDist = 0;
     const cosLat = p.lat ? Math.cos(p.lat * Math.PI / 180) : 0.7927;
 
@@ -575,6 +575,18 @@ function renderGamePlayerTrail(p, isFull) {
       }).addTo(lg);
     }
   }
+}
+
+function getLeaderboardPenaltyDetail(p) {
+  if (!p || p.finishRank || p.status === 'FINISHED') return '';
+  if (p.penaltyReason && (p.hasActivePenalty || p.isOcs || p.isPenalized || p.isGatePenalized || p.isDraggedByBus)) {
+    return p.penaltyReason;
+  }
+  if (p.isDraggedByBus) return '🚌 한강버스 항주파 68m 접근 (5초 흡입)';
+  if (p.isOcs) return '⚠️ OCS 조기 출발 (출발선 후방 복귀 필요)';
+  if (p.isGatePenalized) return '⚠️ Gate 금지구역 통과 (외곽 회항 필요)';
+  if (p.isPenalized) return '⚠️ RRS 규칙 반칙 (360° 벌칙 회항 필요)';
+  return '';
 }
 
 function renderGameLeaderboard(players) {
@@ -620,7 +632,7 @@ function renderGameLeaderboard(players) {
 
   sorted.forEach((p, idx) => {
     const item = document.createElement('div');
-    item.className = 'py-1.5 px-2 flex items-center justify-between text-xs hover:bg-slate-900/35 rounded cursor-pointer transition';
+    item.className = 'py-1.5 px-2 flex flex-col text-xs hover:bg-slate-900/35 rounded cursor-pointer transition';
     item.onclick = () => inspectGamePlayer(p.id);
 
     const hasFinished = !!(p.finishRank || p.status === 'FINISHED');
@@ -651,16 +663,24 @@ function renderGameLeaderboard(players) {
     else if (rankNumber === 1 && hasFinished) rankBadgeStyle = 'w-5 h-5 rounded-md bg-amber-500/25 border border-amber-400 text-amber-300 font-black text-[10px] flex items-center justify-center shrink-0';
     else if (hasFinished) rankBadgeStyle = 'w-5 h-5 rounded-md bg-emerald-950/40 border border-emerald-500/70 text-emerald-300 font-black text-[10px] flex items-center justify-center shrink-0';
 
+    const penaltyDetail = getLeaderboardPenaltyDetail(p);
+    const penaltySubRowHtml = penaltyDetail
+      ? `<div class="pl-7 mt-0.5 text-[10px] font-bold text-rose-300 leading-tight break-words">↳ ${escapeHtml(penaltyDetail)}</div>`
+      : '';
+
     item.innerHTML = `
-      <div class="flex items-center space-x-2 truncate mr-1">
-        <div class="${rankBadgeStyle}">${rankNumber}</div>
-        <div class="w-2.5 h-2.5 rounded-full flex-shrink-0" style="background-color: ${p.color};"></div>
-        <div class="truncate">
-          <span class="font-extrabold text-white text-xs">${p.name}</span>
-          <span class="text-[10px] text-slate-300 ml-1 font-mono">${(p.speedKnots || 0).toFixed(1)}k</span>
+      <div class="w-full flex items-center justify-between gap-1">
+        <div class="flex items-center space-x-2 truncate mr-1">
+          <div class="${rankBadgeStyle}">${rankNumber}</div>
+          <div class="w-2.5 h-2.5 rounded-full flex-shrink-0" style="background-color: ${p.color};"></div>
+          <div class="truncate">
+            <span class="font-extrabold text-white text-xs">${escapeHtml(p.name)}</span>
+            <span class="text-[10px] text-slate-300 ml-1 font-mono">${(p.speedKnots || 0).toFixed(1)}k</span>
+          </div>
         </div>
+        <div class="flex-shrink-0">${statusBadge}</div>
       </div>
-      <div class="flex-shrink-0">${statusBadge}</div>
+      ${penaltySubRowHtml}
     `;
     container.appendChild(item);
   });

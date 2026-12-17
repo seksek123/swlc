@@ -2,30 +2,40 @@
  * worldSailingRules.js
  * Visual Graphic-Based Collision Detection & World Sailing Racing Rules of Sailing (RRS) Adjudicator
  *
- * Calibrated to the rendered Leaflet zoom-16 graphics (~1.894 m/px at 37.56°N):
- * - Player yacht SVG hull (36x54px) -> 2D capsule: bow 24m + stern 16m + half-beam radius 11.5m
- * - Marks / RC vessel visual pins -> circular radius in meters
+ * Uses a 7-vertex tapered yacht hull polygon matching the rendered SVG graphic
+ * so bow/stern overhangs and buoy base pins collide strictly on actual visual contact
+ * without false touches during start maneuvers or mark roundings.
  */
 
 const { getDistanceMeters } = require('./lineCrossing');
 
 const VISUAL_BOAT_HULL = {
-  bowSegM: 24.0,
-  sternSegM: 16.0,
-  beamRadiusM: 11.5
+  bowM: 22.0,
+  sternM: 16.0,
+  beamRadiusM: 9.5
 };
 
+// Tapered convex yacht hull outline in local meters: [localRight, localForward]
+const VISUAL_BOAT_POLYGON_LOCAL = [
+  [0.0, 22.0],    // Pointed bow tip
+  [7.5, 12.0],    // Starboard fore-shoulder
+  [9.5, -2.0],    // Starboard max beam
+  [7.5, -16.0],   // Starboard transom corner
+  [-7.5, -16.0],  // Port transom corner
+  [-9.5, -2.0],   // Port max beam
+  [-7.5, 12.0]    // Port fore-shoulder
+];
+
 const VISUAL_MARK_RADIUS_M = {
-  rc: 11.0,
-  pin: 8.5,
-  mark1: 8.5,
-  mark2: 8.5,
-  mark4: 8.5
+  rc: 5.5,
+  pin: 5.0,
+  mark1: 5.0,
+  mark2: 5.0,
+  mark4: 5.0
 };
 
 const MARK_ROOM_ZONE_M = 110.0; // 3 visual boat-lengths for RRS Rule 18
 const TACKING_GRACE_MS = 2500;  // Window for RRS Rule 13 (while tacking)
-const OVERLAP_LONGITUDINAL_M = 45.0;
 
 function toLocalMeters(lat, lon, refLat, refLon) {
   const cosLat = Math.cos((refLat * Math.PI) / 180);
@@ -35,22 +45,20 @@ function toLocalMeters(lat, lon, refLat, refLon) {
   };
 }
 
-function getBoatCapsule(boat, refLat, refLon) {
+function getBoatHullPolygon(boat, refLat, refLon) {
   const center = toLocalMeters(boat.lat, boat.lon, refLat, refLon);
   const hdgRad = ((boat.heading || 0) * Math.PI) / 180;
   const fx = Math.sin(hdgRad);
   const fy = Math.cos(hdgRad);
-  return {
-    ax: center.x - VISUAL_BOAT_HULL.sternSegM * fx,
-    ay: center.y - VISUAL_BOAT_HULL.sternSegM * fy,
-    bx: center.x + VISUAL_BOAT_HULL.bowSegM * fx,
-    by: center.y + VISUAL_BOAT_HULL.bowSegM * fy,
-    cx: center.x,
-    cy: center.y,
-    fx,
-    fy,
-    radius: VISUAL_BOAT_HULL.beamRadiusM
-  };
+  const rx = Math.cos(hdgRad);
+  const ry = -Math.sin(hdgRad);
+
+  const vertices = VISUAL_BOAT_POLYGON_LOCAL.map(([lx, lf]) => ({
+    x: center.x + lx * rx + lf * fx,
+    y: center.y + lx * ry + lf * fy
+  }));
+
+  return { cx: center.x, cy: center.y, fx, fy, vertices };
 }
 
 function distPointToSegment2D(px, py, ax, ay, bx, by) {
@@ -136,32 +144,58 @@ function distSegmentToSegment2D(ax1, ay1, bx1, by1, ax2, ay2, bx2, by2) {
   };
 }
 
+function pointInPolygon2D(px, py, vertices) {
+  let inside = false;
+  for (let i = 0, j = vertices.length - 1; i < vertices.length; j = i++) {
+    const xi = vertices[i].x, yi = vertices[i].y;
+    const xj = vertices[j].x, yj = vertices[j].y;
+    const intersect = ((yi > py) !== (yj > py)) &&
+      (px < ((xj - xi) * (py - yi)) / ((yj - yi) || 1e-12) + xi);
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
+
+function distPointToPolygon2D(px, py, vertices) {
+  const inside = pointInPolygon2D(px, py, vertices);
+  let minDist = Infinity;
+  let closestX = vertices[0].x;
+  let closestY = vertices[0].y;
+
+  for (let i = 0; i < vertices.length; i++) {
+    const a = vertices[i];
+    const b = vertices[(i + 1) % vertices.length];
+    const seg = distPointToSegment2D(px, py, a.x, a.y, b.x, b.y);
+    if (seg.dist < minDist) {
+      minDist = seg.dist;
+      closestX = seg.closestX;
+      closestY = seg.closestY;
+    }
+  }
+  return { inside, dist: minDist, closestX, closestY };
+}
+
 function checkBoatMarkVisualCollision(boat, markKey, mark) {
   if (!boat || !mark) {
     return { collided: false, distM: Infinity, contactThresholdM: 0, penetrationM: 0, pushNx: 0, pushNy: 1 };
   }
-  const capsule = getBoatCapsule(boat, mark.lat, mark.lon);
-  const seg = distPointToSegment2D(0, 0, capsule.ax, capsule.ay, capsule.bx, capsule.by);
-  const markRadius = VISUAL_MARK_RADIUS_M[markKey] || 8.5;
-  const contactThresholdM = capsule.radius + markRadius;
-  const penetrationM = contactThresholdM - seg.dist;
+  const poly = getBoatHullPolygon(boat, mark.lat, mark.lon);
+  const edgeCheck = distPointToPolygon2D(0, 0, poly.vertices);
+  const markRadius = VISUAL_MARK_RADIUS_M[markKey] || 5.0;
+  const collided = edgeCheck.inside || edgeCheck.dist <= markRadius;
+  const signedDistM = edgeCheck.inside ? -edgeCheck.dist : edgeCheck.dist;
+  const penetrationM = collided ? Math.max(0, markRadius - signedDistM) : 0;
 
-  let dx = seg.closestX;
-  let dy = seg.closestY;
-  let len = Math.hypot(dx, dy);
-  if (len <= 1e-6) {
-    dx = capsule.cx;
-    dy = capsule.cy;
-    len = Math.hypot(dx, dy);
-  }
-  const pushNx = len > 1e-6 ? dx / len : 0;
-  const pushNy = len > 1e-6 ? dy / len : 1;
+  // Always push outward from mark center (0,0) towards boat hull center
+  let len = Math.hypot(poly.cx, poly.cy);
+  let pushNx = len > 1e-6 ? poly.cx / len : 0;
+  let pushNy = len > 1e-6 ? poly.cy / len : 1;
 
   return {
-    collided: seg.dist <= contactThresholdM,
-    distM: seg.dist,
-    contactThresholdM,
-    penetrationM: Math.max(0, penetrationM),
+    collided,
+    distM: Math.max(0, signedDistM),
+    contactThresholdM: markRadius,
+    penetrationM: Math.min(18.0, penetrationM),
     pushNx,
     pushNy
   };
@@ -169,32 +203,75 @@ function checkBoatMarkVisualCollision(boat, markKey, mark) {
 
 function checkBoatBoatVisualCollision(boatA, boatB) {
   if (!boatA || !boatB) {
-    return { collided: false, distM: Infinity, contactThresholdM: 0, penetrationM: 0, normalAx: 1, normalAy: 0 };
+    return { collided: false, distM: Infinity, contactThresholdM: 0.5, penetrationM: 0, normalAx: 1, normalAy: 0 };
   }
   const refLat = (boatA.lat + boatB.lat) * 0.5;
   const refLon = (boatA.lon + boatB.lon) * 0.5;
-  const capA = getBoatCapsule(boatA, refLat, refLon);
-  const capB = getBoatCapsule(boatB, refLat, refLon);
-  const seg = distSegmentToSegment2D(capA.ax, capA.ay, capA.bx, capA.by, capB.ax, capB.ay, capB.bx, capB.by);
-  const contactThresholdM = capA.radius + capB.radius;
-  const penetrationM = contactThresholdM - seg.dist;
+  const polyA = getBoatHullPolygon(boatA, refLat, refLon);
+  const polyB = getBoatHullPolygon(boatB, refLat, refLon);
 
-  let dx = seg.p1x - seg.p2x;
-  let dy = seg.p1y - seg.p2y;
-  let len = Math.hypot(dx, dy);
-  if (len <= 1e-6) {
-    dx = capA.cx - capB.cx;
-    dy = capA.cy - capB.cy;
-    len = Math.hypot(dx, dy);
+  // Check vertex containment
+  let overlaps = false;
+  for (const v of polyA.vertices) {
+    if (pointInPolygon2D(v.x, v.y, polyB.vertices)) { overlaps = true; break; }
   }
-  const normalAx = len > 1e-6 ? dx / len : 1;
-  const normalAy = len > 1e-6 ? dy / len : 0;
+  if (!overlaps) {
+    for (const v of polyB.vertices) {
+      if (pointInPolygon2D(v.x, v.y, polyA.vertices)) { overlaps = true; break; }
+    }
+  }
+
+  // Exact minimum edge-to-edge distance (handles crossing segments with dist === 0 too)
+  let minDist = Infinity;
+  let bestP1x = polyA.cx, bestP1y = polyA.cy;
+  let bestP2x = polyB.cx, bestP2y = polyB.cy;
+  const vA = polyA.vertices;
+  const vB = polyB.vertices;
+
+  for (let i = 0; i < vA.length; i++) {
+    const a1 = vA[i];
+    const a2 = vA[(i + 1) % vA.length];
+    for (let j = 0; j < vB.length; j++) {
+      const b1 = vB[j];
+      const b2 = vB[(j + 1) % vB.length];
+      const seg = distSegmentToSegment2D(a1.x, a1.y, a2.x, a2.y, b1.x, b1.y, b2.x, b2.y);
+      if (seg.dist < minDist) {
+        minDist = seg.dist;
+        bestP1x = seg.p1x;
+        bestP1y = seg.p1y;
+        bestP2x = seg.p2x;
+        bestP2y = seg.p2y;
+      }
+      if (minDist <= 1e-6) overlaps = true;
+    }
+  }
+
+  const contactThresholdM = 0.5;
+  const collided = overlaps || minDist <= contactThresholdM;
+
+  let dx = polyA.cx - polyB.cx;
+  let dy = polyA.cy - polyB.cy;
+  let centerDist = Math.hypot(dx, dy);
+  if (!overlaps && Math.hypot(bestP1x - bestP2x, bestP1y - bestP2y) > 1e-6) {
+    dx = bestP1x - bestP2x;
+    dy = bestP1y - bestP2y;
+  }
+  let nLen = Math.hypot(dx, dy);
+  const normalAx = nLen > 1e-6 ? dx / nLen : 1;
+  const normalAy = nLen > 1e-6 ? dy / nLen : 0;
+
+  let penetrationM = 0;
+  if (collided) {
+    penetrationM = overlaps
+      ? Math.max(2.0, Math.min(16.0, 14.0 - Math.min(12.0, centerDist * 0.5)))
+      : Math.max(0.5, contactThresholdM - minDist);
+  }
 
   return {
-    collided: seg.dist <= contactThresholdM,
-    distM: seg.dist,
+    collided,
+    distM: overlaps ? 0 : minDist,
     contactThresholdM,
-    penetrationM: Math.max(0, penetrationM),
+    penetrationM,
     normalAx,
     normalAy
   };
@@ -235,24 +312,29 @@ function adjudicateBoatCollision(boatA, boatB, options = {}) {
 
   const refLat = (boatA.lat + boatB.lat) * 0.5;
   const refLon = (boatA.lon + boatB.lon) * 0.5;
-  const capA = getBoatCapsule(boatA, refLat, refLon);
-  const capB = getBoatCapsule(boatB, refLat, refLon);
+  const hA = ((boatA.heading || 0) * Math.PI) / 180;
+  const hB = ((boatB.heading || 0) * Math.PI) / 180;
+  const fAx = Math.sin(hA), fAy = Math.cos(hA);
+  const fBx = Math.sin(hB), fBy = Math.cos(hB);
 
-  let avgFx = capA.fx + capB.fx;
-  let avgFy = capA.fy + capB.fy;
+  let avgFx = fAx + fBx;
+  let avgFy = fAy + fBy;
   const avgLen = Math.hypot(avgFx, avgFy);
   if (avgLen > 1e-6) {
     avgFx /= avgLen;
     avgFy /= avgLen;
   } else {
-    avgFx = capA.fx;
-    avgFy = capA.fy;
+    avgFx = fAx;
+    avgFy = fAy;
   }
 
-  const diffX = capB.cx - capA.cx;
-  const diffY = capB.cy - capA.cy;
+  const posA = toLocalMeters(boatA.lat, boatA.lon, refLat, refLon);
+  const posB = toLocalMeters(boatB.lat, boatB.lon, refLat, refLon);
+  const diffX = posB.x - posA.x;
+  const diffY = posB.y - posA.y;
   const longDiff = diffX * avgFx + diffY * avgFy; // >0 => B is ahead of A along avgF
-  const isOverlapped = Math.abs(longDiff) <= OVERLAP_LONGITUDINAL_M;
+  const latDiff = Math.abs(diffX * (-avgFy) + diffY * avgFx);
+  const isOverlapped = (Math.abs(longDiff) <= 26.0) || (Math.abs(longDiff) <= 38.0 && latDiff >= 9.0);
 
   // 1. RRS Rule 18: Mark-Room inside 3 boat-lengths (110m zone)
   const legMarkA = getActiveMarkKey(boatA, courseLegs);
@@ -350,11 +432,12 @@ function adjudicateBoatCollision(boatA, boatB, options = {}) {
 
 module.exports = {
   VISUAL_BOAT_HULL,
+  VISUAL_BOAT_POLYGON_LOCAL,
   VISUAL_MARK_RADIUS_M,
   MARK_ROOM_ZONE_M,
   TACKING_GRACE_MS,
   toLocalMeters,
-  getBoatCapsule,
+  getBoatHullPolygon,
   distPointToSegment2D,
   distSegmentToSegment2D,
   checkBoatMarkVisualCollision,

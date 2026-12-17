@@ -89,7 +89,7 @@ const HANGANG_BUS_FAIRWAY = {
 };
 
 const HANGANG_BUS_SPEED_KNOTS = 17.6;     // +10% from 16.0 knots
-const HANGANG_BUS_DANGER_RADIUS_M = 85.0; // Uniform danger zone radius for 1st and all subsequent buses
+const HANGANG_BUS_DANGER_RADIUS_M = 68.0; // Reduced by 20% from 85.0m for tighter fairway racing
 
 class GameEngine {
   constructor(raceManager, broadcastCallback) {
@@ -512,9 +512,9 @@ class GameEngine {
     const rowCount = Math.min(4, Math.max(1, total - row * 4));
     const rearDistanceM = 30.0 + row * 25.0;
 
-    // Deterministic spread across [0.16 .. 0.84] of the line so boats never spawn colliding
-    const spreadFrac = rowCount === 1 ? 0.5 : (0.16 + (colIdx / Math.max(1, rowCount - 1)) * 0.68);
-    const lateralOffset = (spreadFrac - 0.5) * (lineLen * 0.76);
+    // Deterministic spread across [0.22 .. 0.78] of the line so boats never collide with RC/Pin or each other at spawn
+    const spreadFrac = rowCount === 1 ? 0.5 : (0.22 + (colIdx / Math.max(1, rowCount - 1)) * 0.56);
+    const lateralOffset = (spreadFrac - 0.5) * (lineLen * 0.65);
 
     const spawnMeterX = (backNx * rearDistanceM) + (ux * lateralOffset);
     const spawnMeterY = (backNy * rearDistanceM) + (uy * lateralOffset);
@@ -1068,7 +1068,7 @@ class GameEngine {
               player.hasActivePenalty = true;
               player.penaltyReason = `한강버스(${bus.name}) ${Math.round(dangerRadius)}m 접근 페널티: 5초간 진행방향으로 끌려감`;
               this._recordIncident(player, {
-                ruleCode: 'BUS-85M',
+                ruleCode: 'BUS-68M',
                 category: 'HANGANG_BUS',
                 title: `한강버스(${bus.name}) 항주파 흡입`,
                 detail: `${bus.name} 안전 반경 ${Math.round(dangerRadius)}m 이내(${Math.round(distToBus)}m) 진입으로 5초간 항로로 끌려갔습니다.`,
@@ -1517,12 +1517,30 @@ class GameEngine {
     //  start라인 안쪽으로 와야 OCS규칙위반이 해소되도록 해줘."
     // ----------------------------------------------------
     let justStartedThisStep = false;
+    let justClearedOcsThisStep = false;
 
     if (rc && pin) {
       const crossing = checkLineCrossing(p1, p2, rc, pin);
+      const prevSide = this.checkSideOfStartLine(p1.lat, p1.lon, rc, pin);
+      const curSide = this.checkSideOfStartLine(player.lat, player.lon, rc, pin);
       const toM1Bearing = getBearing(player.lat, player.lon, m1 ? m1.lat : player.lat + 0.003, m1 ? m1.lon : player.lon);
       let headingDiff = Math.abs(player.heading - toM1Bearing);
       if (headingDiff > 180) headingDiff = 360 - headingDiff;
+
+      // 0. Continuous OCS clearance FIRST (any route back to PRE_START_SIDE clears OCS without Gate penalty):
+      if (player.isOcs && curSide === 'PRE_START_SIDE') {
+        player.isOcs = false;
+        player.isGatePenalized = false;
+        player.status = (this.status === 'RACING') ? 'RACING' : 'WAITING';
+        justClearedOcsThisStep = true;
+        this.syncPenaltyState(player);
+        console.log(`[GameEngine] 🟢 OCS CLEARED: ${player.name} returned to pre-start side! Ready for legal restart without Gate penalty.`);
+        this.calculateLiveRankings();
+        this.broadcast({
+          type: 'GAME_PENALTY_CLEARED',
+          data: { playerId: player.id, name: player.name, message: 'OCS 반칙 해소 (정상 출발 가능)' }
+        });
+      }
 
       // 1. Pre-start phase (WAITING, COUNTDOWN_30S): crossing line forward -> OCS!
       if (this.status !== 'RACING') {
@@ -1545,15 +1563,16 @@ class GameEngine {
             data: { playerId: player.id, name: player.name, reason: player.penaltyReason, ruleCode: 'RRS-29' }
           });
         }
-      } else {
+      } else if (!justClearedOcsThisStep) {
         // 2. Racing phase (RACING):
         if (crossing && crossing.crossed) {
-          if (headingDiff < 90) {
-            // Forward start crossing!
+          const isForwardStartCross = (prevSide === 'PRE_START_SIDE' && curSide === 'COURSE_SIDE') || (headingDiff < 90);
+          if (isForwardStartCross) {
             if (player.isOcs) {
-              console.log(`[GameEngine] ${player.name} crossed start line while still OCS! Must clear below line first.`);
+              console.log(`[GameEngine] ${player.name} crossed start line while still OCS! Must return to pre-start side first.`);
             } else if (player.leg === 1 && !player.hasPassedStart) {
               player.hasPassedStart = true;
+              player.isGatePenalized = false;
               player.leg = 2; // Advance to Leg 2 (En route to Mark 1)
               justStartedThisStep = true; // Crucial: prevents Gate violation from triggering on start crossing!
               if (!player.stats) player.stats = this._createEmptyPlayerStats();
@@ -1576,31 +1595,18 @@ class GameEngine {
           }
         }
       }
-
-      // 3. Continuous OCS clearance:
-      // "반드시 start라인 안쪽으로 회항 하거나 또는 end마크나 rc건을 돌아서 start라인 안쪽으로 와야 OCS규칙위반이 해소 돼도록해줘."
-      // Runs in WAITING, COUNTDOWN, and RACING!
-      if (player.isOcs) {
-        const side = this.checkSideOfStartLine(player.lat, player.lon, rc, pin);
-        if (side === 'PRE_START_SIDE') {
-          player.isOcs = false;
-          player.status = (this.status === 'RACING') ? 'RACING' : 'WAITING';
-          this.syncPenaltyState(player);
-          console.log(`[GameEngine] 🟢 OCS CLEARED: ${player.name} returned to pre-start side! Ready for legal restart.`);
-          this.calculateLiveRankings();
-          this.broadcast({
-            type: 'GAME_PENALTY_CLEARED',
-            data: { playerId: player.id, name: player.name, message: 'OCS 반칙 해소 (정상 출발 가능)' }
-          });
-        }
-      }
     }
 
     // ----------------------------------------------------
-    // B. Visual Mark Touch Foul (RRS Rule 31: Graphical hull-to-buoy/RC contact triggers 360° Penalty)
+    // B. Visual Mark Touch Foul (RRS Rule 31: Tapered Hull Polygon vs Buoy/RC Pin Contact)
     // ----------------------------------------------------
     const now = Date.now();
-    if ((this.status === 'COUNTDOWN_30S' || this.status === 'RACING') && !player.isPenalized && (!player.lastPenaltyClearedTime || (now - player.lastPenaltyClearedTime > 6000))) {
+    if (
+      (this.status === 'COUNTDOWN_30S' || this.status === 'RACING') &&
+      (player.speedKnots || 0) > 0.3 &&
+      !player.isPenalized &&
+      (!player.lastPenaltyClearedTime || (now - player.lastPenaltyClearedTime > 6000))
+    ) {
       const marksList = [
         { key: 'mark1', name: 'Mark 1', mark: m1 },
         { key: 'mark2', name: 'Mark 2', mark: m2 },
@@ -1613,7 +1619,7 @@ class GameEngine {
         if (!item.mark) continue;
         const col = checkBoatMarkVisualCollision(player, item.key, item.mark);
         if (col.collided) {
-          const pushDist = col.penetrationM + 2.0;
+          const pushDist = col.penetrationM + 3.0;
           this._nudgePlayerLatLonMeters(player, col.pushNx * pushDist, col.pushNy * pushDist);
 
           player.isPenalized = true;
@@ -1646,13 +1652,14 @@ class GameEngine {
     //  첫 스타트를 제외하고나면 Gate규칙이 그 게임 끝날때까지 적용되도록 해줘.
     //  단, 마지막 피니시 라인으로 진입할 때에는 당연히 피니시(골인) 판정이 되어야 해."
     // ----------------------------------------------------
-    // Gate is forbidden for intermediate legs before the final finish leg!
-    // In L1: legs 2, 3, 4, 5 are forbidden to cross the Gate.
-    // In L2: legs 2, 3, 4, 5, 6, 7, 8 are forbidden to cross the Gate.
+    // Gate applies ONLY after a valid start (leg >= 2, never during OCS recovery or start step).
     const isGateRestrictedLeg = (
       this.status === 'RACING' &&
       player.hasPassedStart &&
+      player.leg >= 2 &&
+      !player.isOcs &&
       !justStartedThisStep &&
+      !justClearedOcsThisStep &&
       player.leg < (totalLegs - 1)
     );
 
@@ -2094,7 +2101,7 @@ class GameEngine {
       hangangBuses: (this.hangangBuses || []).map(b => this._serializeBus(b, true)),
       playersCount: this.players.size,
       players: Array.from(this.players.values()).map(p => this._serializePlayer(p, curCourse, true)),
-      isFullTrailMode: this.raceManager.isFullTrailMode !== undefined ? this.raceManager.isFullTrailMode : true
+      isFullTrailMode: this.raceManager.isFullTrailMode !== undefined ? this.raceManager.isFullTrailMode : false
     };
   }
 
@@ -2119,7 +2126,7 @@ class GameEngine {
       playersCount: this.players.size,
       players: Array.from(this.players.values()).map(p => this._serializePlayer(p, curCourse, false)),
       hasBriefing: !!this.lastRaceBriefing,
-      isFullTrailMode: this.raceManager.isFullTrailMode !== undefined ? this.raceManager.isFullTrailMode : true
+      isFullTrailMode: this.raceManager.isFullTrailMode !== undefined ? this.raceManager.isFullTrailMode : false
     };
   }
 }

@@ -19,7 +19,7 @@ class CourseContext {
     this.marksFile = options.marksFile || null;
     this.marks = JSON.parse(JSON.stringify(DEFAULT_GAME_MARKS));
     this.windSpeed = 25.0; // Base wind speed in knots (clamped 6.0 ~ 25.0 kts)
-    this.isFullTrailMode = true;
+    this.isFullTrailMode = false;
 
     if (this.marksFile) {
       this.loadCustomMarks();

@@ -147,7 +147,7 @@ function setTrailMode(fullMode, syncToServer = true) {
 
   const trailLabel = document.getElementById('trailToggleLabel');
   const trailIcon = document.getElementById('trailToggleIcon');
-  if (trailLabel) trailLabel.textContent = isFullTrailMode ? '전체 항적 (ON)' : '100m 웨이크 (OFF)';
+  if (trailLabel) trailLabel.textContent = isFullTrailMode ? '전체 항적 (ON)' : '200m 웨이크 (OFF)';
   if (trailIcon) trailIcon.className = isFullTrailMode ? 'fa-solid fa-toggle-on text-cyan-300' : 'fa-solid fa-toggle-off text-slate-400';
 
   if (gameEngineState && Array.isArray(gameEngineState.players)) {
@@ -272,6 +272,7 @@ function handleGameStateUpdate(state) {
 renderMarks(PLUS_MARKS);
 drawGameCourseGuideLine('L1');
 renderLandHazardZones();
+setTrailMode(false, false);
 initLeaderboardResizer();
 applyAccessPermissions();
 renderPlayerJoinQr(getPlayerRemoteUrl());

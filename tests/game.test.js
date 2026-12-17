@@ -118,6 +118,7 @@ function testCourseContextAndShore() {
   const marksPath = path.join(tmpDir, 'custom_marks.json');
   try {
     const ctx = new CourseContext({ marksFile: marksPath });
+    assert.strictEqual(ctx.isFullTrailMode, false, 'Default trail mode must be OFF on startup');
     assert.ok(ctx.marks.rc && ctx.marks.pin && ctx.marks.mark1 && ctx.marks.mark2 && ctx.marks.mark4);
     assert.strictEqual(ctx.marks.mark3, undefined, 'Unused mark3 must not be present in game context');
     const initialWind = ctx.windDirection;
@@ -201,9 +202,13 @@ async function testLiveGameServer() {
     assert.strictEqual(windRes.status, 200);
     assert.strictEqual(windRes.json.speedKnots, 18);
 
-    const trailRes = await httpRequest(port, 'POST', '/api/game/trail-mode', { isFullTrailMode: false });
+    const initTrailRes = await httpRequest(port, 'GET', '/api/game/trail-mode');
+    assert.strictEqual(initTrailRes.status, 200);
+    assert.strictEqual(initTrailRes.json.isFullTrailMode, false, 'Server must boot with trail mode OFF by default');
+
+    const trailRes = await httpRequest(port, 'POST', '/api/game/trail-mode', { isFullTrailMode: true });
     assert.strictEqual(trailRes.status, 200);
-    assert.strictEqual(trailRes.json.isFullTrailMode, false);
+    assert.strictEqual(trailRes.json.isFullTrailMode, true);
 
     // 4b. Post-race/live Coach Briefing endpoint
     const briefRes = await httpRequest(port, 'GET', '/api/game/briefing');
@@ -371,27 +376,27 @@ function testCoursesAndHangangBus() {
     }
   }
 
-  // Hangang Bus checks: 1st bus AND subsequent buses must both have 17.6kts & 85m danger radius + outer wake push
+  // Hangang Bus checks: 1st bus AND subsequent buses must both have 17.6kts & 68m danger radius (-20%) + outer wake push
   const busCtx = new CourseContext();
   const busGe = new GameEngine(busCtx, () => {});
   try {
     busGe.setGameMode(true);
     const firstBus = busGe.hangangBuses[0];
     assert.strictEqual(firstBus.speedKnots, 17.6, 'First Hangang Bus speedKnots must be 17.6 (+10% from 16.0)');
-    assert.strictEqual(firstBus.dangerRadiusM, 85.0, 'First Hangang Bus dangerRadiusM must be 85.0');
+    assert.strictEqual(firstBus.dangerRadiusM, 68.0, 'First Hangang Bus dangerRadiusM must be 68.0 (-20% from 85.0)');
 
     const secondBus = busGe.spawnHangangBus(0);
     assert.strictEqual(secondBus.speedKnots, 17.6, 'Subsequent Hangang Bus speedKnots must be 17.6');
-    assert.strictEqual(secondBus.dangerRadiusM, 85.0, 'Subsequent Hangang Bus dangerRadiusM must be 85.0');
+    assert.strictEqual(secondBus.dangerRadiusM, 68.0, 'Subsequent Hangang Bus dangerRadiusM must be 68.0');
 
     const fullBus = busGe.getGameState().hangangBuses[0];
     const tickBus = busGe.getGameTickState().hangangBuses[0];
     assert.strictEqual(fullBus.speedKnots, 17.6);
-    assert.strictEqual(fullBus.dangerRadiusM, 85.0);
+    assert.strictEqual(fullBus.dangerRadiusM, 68.0);
     assert.strictEqual(tickBus.speedKnots, 17.6);
-    assert.strictEqual(tickBus.dangerRadiusM, 85.0);
+    assert.strictEqual(tickBus.dangerRadiusM, 68.0);
 
-    // Place a player 10m from active bus center and run 1 physics step -> dragged at 17.6kts AND pushed out onto wake (>= 60m)
+    // Place a player 10m from active bus center and run 1 physics step -> dragged at 17.6kts AND pushed out onto wake (>= 50m)
     const rider = busGe.joinPlayer('wake-rider', 'WakeRider');
     busGe.status = 'RACING';
     rider.status = 'RACING';
@@ -400,31 +405,40 @@ function testCoursesAndHangangBus() {
     rider.lon = nearPos.lon;
     busGe.updatePhysics(0.05);
 
-    assert.strictEqual(rider.isDraggedByBus, true, 'Boat inside 85m radius must be caught by Hangang Bus wake');
+    assert.strictEqual(rider.isDraggedByBus, true, 'Boat inside 68m radius must be caught by Hangang Bus wake');
     assert.strictEqual(rider.speedKnots, 17.6, 'Dragged boat speed must equal 17.6kts');
     const distAfterPush = getDistanceMeters(rider.lat, rider.lon, secondBus.lat, secondBus.lon);
-    assert.ok(distAfterPush >= 60.0, `Boat caught near bus center must be offset to outer wake (>=60m), got ${distAfterPush.toFixed(1)}m`);
+    assert.ok(distAfterPush >= 50.0, `Boat caught near bus center must be offset to outer wake (>=50m), got ${distAfterPush.toFixed(1)}m`);
   } finally {
     busGe.destroy();
   }
 
-  console.log('✓ L1 (7-leg) & L2 (10-leg) courses + Hangang Bus 17.6kts & 85m wake-push verified');
+  console.log('✓ L1 (7-leg) & L2 (10-leg) courses + Hangang Bus 17.6kts & 68m wake-push verified');
 }
 
 function testWorldSailingVisualCollisions() {
   const ctx = new CourseContext();
   const mark1 = ctx.marks.mark1;
+  const rc = ctx.marks.rc;
 
-  // 1. Visual boat-to-mark collision vs. safe 25m rounding miss
-  const bowHitPos = movePointMeters(mark1.lat, mark1.lon, 180, 28.0); // mark is 28m north of boat center; bow points north (0°)
+  // 1. Visual tapered hull polygon vs Mark / RC (eliminate false RC hits!)
+  const bowHitPos = movePointMeters(mark1.lat, mark1.lon, 180, 24.0); // mark is 24m north of boat center; bow extends 22m + 5m mark radius = 27m
   const bowHitCol = checkBoatMarkVisualCollision({ lat: bowHitPos.lat, lon: bowHitPos.lon, heading: 0 }, 'mark1', mark1);
-  assert.strictEqual(bowHitCol.collided, true, 'Bow graphic extending forward must trigger visual mark collision at 28m');
+  assert.strictEqual(bowHitCol.collided, true, 'Bow tip graphic must trigger visual mark collision at 24m');
 
-  const beamHitPos = movePointMeters(mark1.lat, mark1.lon, 90, 16.0); // mark 16m west of beam (< 11.5 + 8.5 = 20m)
+  const rcNoFalseBowPos = movePointMeters(rc.lat, rc.lon, 180, 32.0); // RC 32m ahead of center (beyond bow 22 + rc 5.5 = 27.5m)
+  const rcNoFalseBow = checkBoatMarkVisualCollision({ lat: rcNoFalseBowPos.lat, lon: rcNoFalseBowPos.lon, heading: 0 }, 'rc', rc);
+  assert.strictEqual(rcNoFalseBow.collided, false, 'Boat 32m behind RC must NOT trigger false RC touch');
+
+  const rcNoFalseBeamPos = movePointMeters(rc.lat, rc.lon, 90, 20.0); // RC 20m abeam (beyond beam 9.5 + rc 5.5 = 15m)
+  const rcNoFalseBeam = checkBoatMarkVisualCollision({ lat: rcNoFalseBeamPos.lat, lon: rcNoFalseBeamPos.lon, heading: 0 }, 'rc', rc);
+  assert.strictEqual(rcNoFalseBeam.collided, false, 'Boat passing RC 20m abeam must NOT trigger false RC touch');
+
+  const beamHitPos = movePointMeters(mark1.lat, mark1.lon, 90, 12.0); // mark 12m west of beam (< 9.5 + 5.0 = 14.5m)
   const beamHitCol = checkBoatMarkVisualCollision({ lat: beamHitPos.lat, lon: beamHitPos.lon, heading: 0 }, 'mark1', mark1);
-  assert.strictEqual(beamHitCol.collided, true, 'Beam contact at 16m must trigger visual mark collision');
+  assert.strictEqual(beamHitCol.collided, true, 'Beam contact at 12m must trigger visual mark collision');
 
-  const beamSafePos = movePointMeters(mark1.lat, mark1.lon, 90, 25.0); // 25m abeam > 20m visual threshold
+  const beamSafePos = movePointMeters(mark1.lat, mark1.lon, 90, 25.0); // 25m abeam > 14.5m visual threshold
   const beamSafeCol = checkBoatMarkVisualCollision({ lat: beamSafePos.lat, lon: beamSafePos.lon, heading: 0 }, 'mark1', mark1);
   assert.strictEqual(beamSafeCol.collided, false, 'Standard 25m beam rounding must clear visual mark collision cleanly');
 
@@ -451,8 +465,8 @@ function testWorldSailingVisualCollisions() {
   assert.strictEqual(r11.ruleCode, 'RRS-11');
   assert.strictEqual(r11.penalizedBoat.id, 'W');
 
-  // Rule 12: Same Tack Not Overlapped -> Clear Astern gives way to Clear Ahead (both hdg 0°, 48m gap -> segment distance ~8m <= 23m)
-  const aheadPos = movePointMeters(baseLat, baseLon, 0, 48);
+  // Rule 12: Same Tack Not Overlapped -> Clear Astern gives way to Clear Ahead (both hdg 0°, 34m center gap -> bow +22 overlaps stern +18)
+  const aheadPos = movePointMeters(baseLat, baseLon, 0, 34);
   const aheadBoat = { id: 'A', name: 'AheadBoat', lat: aheadPos.lat, lon: aheadPos.lon, heading: 0, leg: 2 };
   const asternBoat = { id: 'B', name: 'AsternBoat', lat: baseLat, lon: baseLon, heading: 0, leg: 2 };
   assert.strictEqual(checkBoatBoatVisualCollision(aheadBoat, asternBoat).collided, true);
@@ -536,11 +550,51 @@ function testWorldSailingVisualCollisions() {
     ge.updatePhysics(0.05);
     assert.strictEqual(pPort.isPenalized, false, 'Completing >=360° rotation must clear the 360° penalty');
     assert.strictEqual(pPort.penaltyTargetDeg, 360, 'Cleared boat penaltyTargetDeg must remain 360°');
+
+    // Verify stationary boat (0kts) near mark does NOT falsely trigger RRS-31, whereas moving boat touching RC DOES
+    pStbd.isPenalized = false;
+    pStbd.lastPenaltyClearedTime = 0;
+    pStbd.speedKnots = 0;
+    pStbd.lat = bowHitPos.lat;
+    pStbd.lon = bowHitPos.lon;
+    pStbd.heading = 0;
+    ge.evaluateGameRules(pStbd, { lat: bowHitPos.lat, lon: bowHitPos.lon, time: 100 }, { lat: bowHitPos.lat, lon: bowHitPos.lon, time: 200 });
+    assert.strictEqual(pStbd.isPenalized, false, 'Stationary boat must not falsely trigger mark touch');
+
+    // Verify OCS recovery across start line NEVER triggers Gate penalty
+    const ocsRacer = ge.joinPlayer('ocs-free', 'OcsRecoverer');
+    ge.status = 'RACING';
+    ocsRacer.status = 'OCS';
+    ocsRacer.isOcs = true;
+    ocsRacer.hasPassedStart = false;
+    ocsRacer.leg = 1;
+    const midLat = (ctx.marks.rc.lat + ctx.marks.pin.lat) / 2;
+    const midLon = (ctx.marks.rc.lon + ctx.marks.pin.lon) / 2;
+    const toM1Brg = getBearing(midLat, midLon, ctx.marks.mark1.lat, ctx.marks.mark1.lon);
+    const coursePt = movePointMeters(midLat, midLon, toM1Brg, 18);
+    const prePt = movePointMeters(midLat, midLon, (toM1Brg + 180) % 360, 18);
+
+    // Step 1: Return back across start line to pre-start side
+    ocsRacer.heading = Math.round((toM1Brg + 180) % 360);
+    ocsRacer.lat = prePt.lat;
+    ocsRacer.lon = prePt.lon;
+    ge.evaluateGameRules(ocsRacer, { lat: coursePt.lat, lon: coursePt.lon, time: 1000 }, { lat: prePt.lat, lon: prePt.lon, time: 1100 });
+    assert.strictEqual(ocsRacer.isOcs, false, 'Returning to pre-start side must clear OCS');
+    assert.strictEqual(ocsRacer.isGatePenalized, false, 'OCS return across start line must NOT trigger Gate rule');
+
+    // Step 2: Cross forward cleanly -> valid start (Leg 2) with zero Gate penalty
+    ocsRacer.heading = Math.round(toM1Brg);
+    ocsRacer.lat = coursePt.lat;
+    ocsRacer.lon = coursePt.lon;
+    ge.evaluateGameRules(ocsRacer, { lat: prePt.lat, lon: prePt.lon, time: 1200 }, { lat: coursePt.lat, lon: coursePt.lon, time: 1300 });
+    assert.strictEqual(ocsRacer.hasPassedStart, true);
+    assert.strictEqual(ocsRacer.leg, 2, 'Restart after clearing OCS must advance cleanly to Leg 2');
+    assert.strictEqual(ocsRacer.isGatePenalized, false, 'Restart after clearing OCS must NOT trigger Gate rule');
   } finally {
     ge.destroy();
   }
 
-  console.log('✓ Visual hull/mark collisions & World Sailing RRS (10/11/12/13/18/31 + unified 360°) verified');
+  console.log('✓ Visual hull/mark collisions (zero false RC), Gate-free OCS recovery & RRS (10/11/12/13/18/31 + 360°) verified');
 }
 
 function testCoachBriefingEngine() {
@@ -670,11 +724,19 @@ function testDashboardAndRemoteHygiene() {
   );
   assert.ok(
     combinedJs.includes('getHangangBusIconMetrics') &&
-    combinedJs.includes('bus.dangerRadiusM || 85.0') &&
+    combinedJs.includes('bus.dangerRadiusM || 68.0') &&
     combinedJs.includes('zIndexOffset: 880') &&
     combinedJs.includes('zIndexOffset: 950') &&
-    combinedJs.includes("'17.6'"),
-    'Dashboard must render proportional Hangang Bus + 85m danger circle, 17.6kt label, and player zIndex > bus zIndex'
+    combinedJs.includes("'17.6'") &&
+    combinedJs.includes('let isFullTrailMode = false') &&
+    combinedJs.includes('const maxDistM = 200.0') &&
+    combinedJs.includes('200m 웨이크 (OFF)') &&
+    combinedJs.includes('getLeaderboardPenaltyDetail'),
+    'Dashboard must render 68m Hangang Bus, player zIndex > bus zIndex, trail OFF default (200m wake), and leaderboard foul details'
+  );
+  assert.ok(
+    dashHtml.includes('항적 OFF') && dashHtml.includes('200m 웨이크 (OFF)'),
+    'Dashboard HTML initial trail buttons must default to OFF (200m wake)'
   );
   assert.ok(
     combinedJs.includes('L1 코스 (Start➔M1➔M2➔M4➔M1➔M2➔피니시)') &&
