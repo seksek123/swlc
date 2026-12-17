@@ -22,6 +22,7 @@ const {
   adjudicateBoatCollision
 } = require('./worldSailingRules');
 const { generatePlayerBriefing, generateRaceBriefing } = require('./coachBriefing');
+const { computeDemoAutopilotControls, TIER_PROFILES } = require('./demoAutopilot');
 
 // Vibrant, distinct 16-color palette for player yachts
 const PLAYER_PALETTE = [
@@ -115,11 +116,21 @@ class GameEngine {
     // Hangang Bus Fleet & Race Clock
     this.hangangBuses = [];
     this.raceTimerSec = 0;
+    this.racingElapsedMs = 0;
     this.busCooldownRemainingSec = 0;
 
     // Pairwise visual boat collision cooldowns & post-race coach briefing snapshot
     this.pairCollisionCooldowns = new Map();
     this.lastRaceBriefing = null;
+
+    // Demo Mode state (L1 3-boat showcase: 1 remote-controlled elite + 2 ghost AI rivals, infinite loop)
+    this.isDemoMode = false;
+    this.demoHeroId = null;
+    this.demoAiMemory = new Map();
+    this.demoRoundNumber = 0;
+    this.demoRestartTimeout = null;
+    this.demoRestartDelayMs = 4500;
+    this.demoCountdownSec = 8;
   }
 
   _createEmptyPlayerStats() {
@@ -430,6 +441,7 @@ class GameEngine {
       this.initHangangBuses();
       this.startPhysicsLoop();
     } else {
+      this._clearDemoRestartTimer();
       this.stopPhysicsLoop();
       if (this.countdownInterval) {
         clearInterval(this.countdownInterval);
@@ -687,12 +699,14 @@ class GameEngine {
   }
 
   /**
-   * Start 30-Second Start Countdown
+   * Start Start Countdown (defaults to 30s; Demo Mode uses shorter countdown)
    */
-  startGameCountdown() {
+  startGameCountdown(durationSec = 30) {
+    const sec = Math.max(3, Math.round(Number(durationSec) || 30));
+    this.isActive = true;
     this.status = 'COUNTDOWN_30S';
-    this.countdownSeconds = 30;
-    this.startTime = Date.now() + 30000;
+    this.countdownSeconds = sec;
+    this.startTime = Date.now() + sec * 1000;
     this.pairCollisionCooldowns.clear();
     this.lastRaceBriefing = null;
     this.initHangangBuses();
@@ -765,7 +779,239 @@ class GameEngine {
 
     this.calculateLiveRankings();
     this.broadcastGameState();
-    console.log('[GameEngine] 🏁 Game 30-second countdown started!');
+    console.log(`[GameEngine] 🏁 Game ${sec}-second countdown started!`);
+  }
+
+  /**
+   * Start Demo Mode (L1 Course Showcase):
+   * - Spawns 3 virtual yachts:
+   *   1) `demo_hero` (ELITE, solid/crisp): controlled STRICTLY via external GAME_CONTROL / /api/game/control messages
+   *   2) `demo_ai_1` (UPPER_MID, faded/dashed ghost): autonomous server-side rival
+   *   3) `demo_ai_2` (MID, faded/dashed ghost): autonomous server-side rival
+   */
+  _clearDemoRestartTimer() {
+    if (this.demoRestartTimeout) {
+      clearTimeout(this.demoRestartTimeout);
+      this.demoRestartTimeout = null;
+    }
+  }
+
+  _scheduleDemoAutoRestart(delayMs) {
+    if (!this.isDemoMode) return;
+    this._clearDemoRestartTimer();
+    const waitMs = Math.max(100, Number(delayMs) || this.demoRestartDelayMs || 4500);
+    this.demoRestartTimeout = setTimeout(() => {
+      this.demoRestartTimeout = null;
+      if (!this.isDemoMode) return;
+      console.log(`[GameEngine] ♾️ Demo Mode infinite loop: starting Round ${(this.demoRoundNumber || 1) + 1}...`);
+      this.startDemoMode({
+        countdownSeconds: this.demoCountdownSec || 8,
+        restartDelayMs: this.demoRestartDelayMs || 4500,
+        isAutoRestart: true
+      });
+    }, waitMs);
+  }
+
+  startDemoMode(options = {}) {
+    this._clearDemoRestartTimer();
+    if (this.countdownInterval) {
+      clearInterval(this.countdownInterval);
+      this.countdownInterval = null;
+    }
+
+    this.demoRoundNumber = (options && options.isAutoRestart) ? ((this.demoRoundNumber || 0) + 1) : 1;
+    if (options && options.countdownSeconds !== undefined) {
+      this.demoCountdownSec = options.countdownSeconds;
+    } else if (!this.demoCountdownSec) {
+      this.demoCountdownSec = 8;
+    }
+    if (options && options.restartDelayMs !== undefined) {
+      this.demoRestartDelayMs = Math.max(100, Number(options.restartDelayMs) || 4500);
+    }
+
+    this.players.clear();
+    this.demoAiMemory.clear();
+    this.pairCollisionCooldowns.clear();
+    this.lastRaceBriefing = null;
+    this.courseType = 'L1';
+    this.isDemoMode = true;
+    this.demoHeroId = 'demo_hero';
+    this.isActive = true;
+    this.status = 'WAITING';
+
+    const rc = this.raceManager.marks.rc || { lat: 37.560687, lon: 126.882312 };
+    const pin = this.raceManager.marks.pin || { lat: 37.559262, lon: 126.880828 };
+    const m1 = this.raceManager.marks.mark1 || { lat: 37.562912, lon: 126.878141 };
+    const midLat = (rc.lat + pin.lat) / 2;
+    const midLon = (rc.lon + pin.lon) / 2;
+    const cosLat = Math.cos(midLat * Math.PI / 180);
+    const toM1x = (m1.lon - midLon) * 111000 * cosLat;
+    const toM1y = (m1.lat - midLat) * 111000;
+    const lenM1 = Math.hypot(toM1x, toM1y) || 1;
+    const backNx = -toM1x / lenM1;
+    const backNy = -toM1y / lenM1;
+    const twd = this.getCalculatedWindDirection();
+    // Spawn on a clean close-reaching heading (52° off wind) so boats move immediately without No-Go stall
+    const startHeading = Math.round((twd + 52) % 360);
+
+    const demoSpecs = [
+      {
+        id: 'demo_hero',
+        name: '최상급 리모콘호',
+        sailNo: 'PRO-1',
+        color: '#00f0ff',
+        borderColor: '#0891b2',
+        colorName: '네온 시안',
+        slotFrac: 0.24,
+        rearDistM: 28,
+        isDemoHero: true,
+        isDemoGhost: false,
+        isDemoBot: false,
+        demoTier: 'ELITE'
+      },
+      {
+        id: 'demo_ai_1',
+        name: '중상급 AI-A',
+        sailNo: 'AI-2',
+        color: '#94a3b8',
+        borderColor: '#475569',
+        colorName: '고스트 슬레이트',
+        slotFrac: 0.52,
+        rearDistM: 58,
+        isDemoHero: false,
+        isDemoGhost: true,
+        isDemoBot: true,
+        demoTier: 'UPPER_MID'
+      },
+      {
+        id: 'demo_ai_2',
+        name: '중급 AI-B',
+        sailNo: 'AI-3',
+        color: '#a78bfa',
+        borderColor: '#6d28d9',
+        colorName: '고스트 바이올렛',
+        slotFrac: 0.80,
+        rearDistM: 86,
+        isDemoHero: false,
+        isDemoGhost: true,
+        isDemoBot: true,
+        demoTier: 'MID'
+      }
+    ];
+
+    const tws = (this.raceManager.windSpeed !== undefined && this.raceManager.windSpeed > 0)
+      ? this.raceManager.windSpeed
+      : this.windSpeed;
+
+    demoSpecs.forEach((spec, idx) => {
+      const slotLat = rc.lat + (pin.lat - rc.lat) * spec.slotFrac;
+      const slotLon = rc.lon + (pin.lon - rc.lon) * spec.slotFrac;
+      const lat = slotLat + (backNy * spec.rearDistM) / 111000;
+      const lon = slotLon + (backNx * spec.rearDistM) / (111000 * cosLat);
+      this.players.set(spec.id, {
+        id: spec.id,
+        name: spec.name,
+        color: spec.color,
+        colorName: spec.colorName,
+        borderColor: spec.borderColor,
+        sailNo: spec.sailNo,
+        boatClass: 'J/80 Demo',
+        isDemoHero: spec.isDemoHero,
+        isDemoGhost: spec.isDemoGhost,
+        isDemoBot: spec.isDemoBot,
+        demoTier: spec.demoTier,
+
+        lat,
+        lon,
+        heading: startHeading,
+        headingFloat: startHeading,
+        speedKnots: 4.5,
+        heelAngleDeg: 6.0,
+
+        rudderAngle: 0.0,
+        mainSheetAngle: 58.0,
+        jibSheetAngle: 52.0,
+        isGennakerHoisted: false,
+
+        twaDeg: 52,
+        pointOfSail: '클로즈홀드',
+        pointOfSailEn: 'Close-Hauled',
+        pointOfSailCode: 'CLOSE_HAULED',
+        tack: getTackFromHeading(startHeading, twd),
+        awaDeg: 40.0,
+        awsKnots: parseFloat(tws.toFixed(1)),
+        isOptimalTrim: false,
+        isLuffing: false,
+        isStalled: false,
+        inNoGo: false,
+        noGoTimeSec: 0,
+        noGoEntrySpeed: null,
+
+        status: 'WAITING',
+        isOcs: false,
+        isPenalized: false,
+        isGatePenalized: false,
+        isDraggedByBus: false,
+        draggedRemainingSec: 0,
+        draggedHeading: 0,
+        draggedSpeedKnots: HANGANG_BUS_SPEED_KNOTS,
+        draggedSideSign: 1,
+        draggedBusName: null,
+        draggedImmunitySec: 0,
+        hasActivePenalty: false,
+        penaltyReason: null,
+        markTouchReason: null,
+        penaltySignedDeg: 0,
+        penaltyRotatedDeg: 0,
+        penaltyTargetDeg: 360,
+        lastPenaltyClearedTime: 0,
+        lastTackChangeTime: 0,
+        lastHeading: startHeading,
+        lastHeadingFloat: startHeading,
+        incidentLog: [],
+        stats: this._createEmptyPlayerStats(),
+        coachBriefing: null,
+
+        leg: 1,
+        hasPassedStart: false,
+        marksRounded: [],
+        finishRank: null,
+        finishTime: null,
+        elapsedSeconds: null,
+        rank: idx + 1,
+        distRemaining: 1500,
+
+        trail: [{ lat, lon, time: Date.now() }],
+        lastTrailUpdate: Date.now(),
+        lastSeen: Date.now()
+      });
+    });
+
+    const countdownSec = this.demoCountdownSec || 8;
+    this.startGameCountdown(countdownSec);
+    this.startPhysicsLoop();
+    console.log(`[GameEngine] 🎬 Demo Mode Round #${this.demoRoundNumber} STARTED on Course L1 (Hero: ${this.demoHeroId}, AI rivals: 2)`);
+    return this.getGameState();
+  }
+
+  /**
+   * Stop Demo Mode and return Game Engine cleanly to empty WAITING state
+   */
+  stopDemoMode() {
+    this._clearDemoRestartTimer();
+    this.isDemoMode = false;
+    this.demoHeroId = null;
+    this.demoRoundNumber = 0;
+    this.demoAiMemory.clear();
+    if (this.countdownInterval) {
+      clearInterval(this.countdownInterval);
+      this.countdownInterval = null;
+    }
+    this.players.clear();
+    this.isActive = true;
+    this.resetGame();
+    console.log('[GameEngine] ⏹️ Demo Mode STOPPED and reset to WAITING.');
+    return this.getGameState();
   }
 
   /**
@@ -775,6 +1021,7 @@ class GameEngine {
     this.status = 'RACING';
     this.countdownSeconds = 0;
     this.startTime = Date.now();
+    this.racingElapsedMs = 0;
 
     const rc = this.raceManager.marks.rc;
     const pin = this.raceManager.marks.pin;
@@ -897,6 +1144,7 @@ class GameEngine {
    * Stop / Pause game execution
    */
   stopGame() {
+    this._clearDemoRestartTimer();
     if (this.countdownInterval) {
       clearInterval(this.countdownInterval);
       this.countdownInterval = null;
@@ -982,9 +1230,49 @@ class GameEngine {
     if (this.status === 'COUNTDOWN_30S' || this.status === 'RACING') {
       this.raceTimerSec = (this.raceTimerSec || 0) + dt;
     }
+    if (this.status === 'RACING') {
+      this.racingElapsedMs = (this.racingElapsedMs || 0) + Math.round(dt * 1000);
+    }
+    const ruleClockMs = (this.status === 'RACING' && this.startTime)
+      ? (this.startTime + (this.racingElapsedMs || 0))
+      : now;
+    const ruleStepMs = Math.max(1, Math.round(dt * 1000));
 
     // Hangang Bus Fairway Navigation & Automated Passage Scheduling
     this.updateHangangBuses(dt, dtEff, now);
+
+    // Demo Mode: Server-side autopilot drives ONLY ghost rival bots (isDemoBot === true).
+    // `demo_hero` (isDemoBot === false) MUST ONLY respond to incoming Remote controls!
+    if (this.isDemoMode && (this.status === 'COUNTDOWN_30S' || this.status === 'RACING')) {
+      const playersSnapshot = Array.from(this.players.values());
+      for (const p of playersSnapshot) {
+        if (!p.isDemoBot || p.status === 'FINISHED') continue;
+        let mem = this.demoAiMemory.get(p.id);
+        if (!mem) {
+          mem = {};
+          this.demoAiMemory.set(p.id, mem);
+        }
+        const ctrl = computeDemoAutopilotControls(p, {
+          gameStatus: this.status,
+          countdownSeconds: this.countdownSeconds,
+          courseType: this.courseType,
+          windDirection: twdDeg,
+          windSpeed: tws,
+          marks: this.raceManager.marks,
+          hangangBuses: this.hangangBuses,
+          players: playersSnapshot,
+          memory: mem
+        });
+        const tierProfile = TIER_PROFILES[p.demoTier] || TIER_PROFILES.UPPER_MID;
+        const alpha = tierProfile.reactionAlpha || 0.55;
+        this.updatePlayerControl(p.id, {
+          rudderAngle: Math.round(p.rudderAngle + (ctrl.rudderAngle - p.rudderAngle) * alpha),
+          mainSheetAngle: Math.round(p.mainSheetAngle + (ctrl.mainSheetAngle - p.mainSheetAngle) * alpha),
+          jibSheetAngle: Math.round(p.jibSheetAngle + (ctrl.jibSheetAngle - p.jibSheetAngle) * alpha),
+          isGennakerHoisted: ctrl.isGennakerHoisted
+        });
+      }
+    }
 
     for (const player of this.players.values()) {
       if (player.status === 'FINISHED') continue;
@@ -1042,7 +1330,7 @@ class GameEngine {
           player.lastTrailUpdate = now;
         }
 
-        this.evaluateGameRules(player, { lat: prevLat, lon: prevLon, time: now - 50 }, { lat: player.lat, lon: player.lon, time: now });
+        this.evaluateGameRules(player, { lat: prevLat, lon: prevLon, time: ruleClockMs - ruleStepMs }, { lat: player.lat, lon: player.lon, time: ruleClockMs });
         continue;
       } else {
         if (player.draggedImmunitySec > 0) {
@@ -1403,7 +1691,7 @@ class GameEngine {
       }
 
       // 11. World Sailing Rules & Course Tracking
-      this.evaluateGameRules(player, { lat: prevLat, lon: prevLon, time: now - 50 }, { lat: player.lat, lon: player.lon, time: now });
+      this.evaluateGameRules(player, { lat: prevLat, lon: prevLon, time: ruleClockMs - ruleStepMs }, { lat: player.lat, lon: player.lon, time: ruleClockMs });
 
       // 12. Boat Wake Trail Recording
       if (now - player.lastTrailUpdate > 1000) {
@@ -1839,6 +2127,10 @@ class GameEngine {
         // Check if all players have completed the course
         const allPlayers = Array.from(this.players.values());
         const allFinished = allPlayers.length > 0 && allPlayers.every(p => p.status === 'FINISHED');
+        if (this.isDemoMode && player.isDemoHero && !allFinished) {
+          // Safety timer so delayed ghost AI never stalls infinite Demo loop
+          this._scheduleDemoAutoRestart(Math.max((this.demoRestartDelayMs || 4500) + 12000, 18000));
+        }
         if (allFinished && this.status === 'RACING') {
           this.status = 'FINISHED';
           this.lastRaceBriefing = generateRaceBriefing(this);
@@ -1853,6 +2145,9 @@ class GameEngine {
             }
           });
           this.broadcastGameState();
+          if (this.isDemoMode) {
+            this._scheduleDemoAutoRestart(this.demoRestartDelayMs || 4500);
+          }
         }
       }
     }
@@ -1988,6 +2283,7 @@ class GameEngine {
   }
 
   destroy() {
+    this._clearDemoRestartTimer();
     this.stopPhysicsLoop();
     if (this.countdownInterval) {
       clearInterval(this.countdownInterval);
@@ -2069,7 +2365,10 @@ class GameEngine {
       rank: p.rank || 1,
       distRemaining: Math.round(p.distRemaining || 0),
       finishRank: p.finishRank,
-      elapsedSeconds: p.elapsedSeconds
+      elapsedSeconds: p.elapsedSeconds,
+      isDemoHero: !!p.isDemoHero,
+      isDemoGhost: !!p.isDemoGhost,
+      demoTier: p.demoTier || null
     };
     if (isDelta) {
       base.trailLength = trailArr.length;
@@ -2087,6 +2386,9 @@ class GameEngine {
     const curCourse = COURSE_DEFINITIONS[this.courseType] || COURSE_DEFINITIONS.L1;
     return {
       isActive: this.isActive,
+      isDemoMode: !!this.isDemoMode,
+      demoHeroId: this.demoHeroId || null,
+      demoRoundNumber: this.demoRoundNumber || 0,
       status: this.status,
       countdownSeconds: this.countdownSeconds,
       startTime: this.startTime,
@@ -2109,6 +2411,9 @@ class GameEngine {
     const curCourse = COURSE_DEFINITIONS[this.courseType] || COURSE_DEFINITIONS.L1;
     return {
       isActive: this.isActive,
+      isDemoMode: !!this.isDemoMode,
+      demoHeroId: this.demoHeroId || null,
+      demoRoundNumber: this.demoRoundNumber || 0,
       status: this.status,
       countdownSeconds: this.countdownSeconds,
       startTime: this.startTime,

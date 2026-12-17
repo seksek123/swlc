@@ -266,20 +266,31 @@ function getGameBoatSvg(p) {
   }
 
   const isInNoGo = (Math.abs(relWind) < 45.0) || !!p.isLuffing;
+  const isGhost = !!p.isDemoGhost;
+  const isHero = !!p.isDemoHero;
+  const svgOpacityStyle = isGhost ? 'overflow: visible; opacity: 0.46;' : 'overflow: visible;';
+  const hullFillOpacity = isGhost ? '0.32' : '1.0';
+  const hullStrokeDash = isGhost ? 'stroke-dasharray="3.5, 2.5" stroke-width="1.8"' : 'stroke-width="1.4"';
+  const sailStrokeDash = isGhost ? 'stroke-dasharray="3, 2"' : '';
+  const sailFillColor = isGhost ? 'rgba(226,232,240,0.42)' : 'rgba(255,255,255,0.95)';
+  const jibFillColor = isGhost ? 'rgba(226,232,240,0.40)' : 'rgba(255,255,255,0.96)';
+  const hullShadow = isGhost
+    ? 'none'
+    : (isHero ? `drop-shadow(0 0 9px ${color})` : `drop-shadow(0 0 6px ${color}80)`);
 
   return `
     <div class="yacht-marker-container flex items-center justify-center pointer-events-auto" style="transform: rotate(${heading}deg); width:36px; height:54px; overflow: visible;">
-      <svg width="36" height="54" viewBox="0 0 36 54" fill="none" xmlns="http://www.w3.org/2000/svg" style="overflow: visible;" overflow="visible">
+      <svg width="36" height="54" viewBox="0 0 36 54" fill="none" xmlns="http://www.w3.org/2000/svg" style="${svgOpacityStyle}" overflow="visible">
         <path d="M 18,3 L 7.05,-23.42 A 28.6 28.6 0 0 1 28.95,-23.42 Z"
               fill="${isInNoGo ? 'rgba(244,63,94,0.36)' : 'rgba(244,63,94,0.18)'}"
               stroke="${isInNoGo ? '#f43f5e' : 'rgba(244,63,94,0.65)'}"
               stroke-width="0.9" stroke-dasharray="2.5, 1.5" />
         <path d="M 18 3 C 27 10, 28 36, 25 43 L 11 43 C 8 36, 9 10, 18 3 Z"
-              fill="${color}" stroke="#ffffff" stroke-width="1.4" style="filter: drop-shadow(0 0 6px ${color}80);"/>
-        <path d="M 14 27 L 22 27 L 21 41 L 15 41 Z" fill="#0f172a" opacity="0.85" />
-        ${isGennaker ? '' : `<path d="M 18 4 Q ${18 + sailSide * 5} 9 ${jibClewX} ${jibClewY} L 18 16 Z" fill="rgba(255,255,255,0.96)" stroke="#38bdf8" stroke-width="0.9" />`}
-        <path d="M 18 16 Q ${bellyX} ${bellyY} ${boomX} ${boomY} L 18 36 Z" fill="rgba(255,255,255,0.95)" stroke="${color}" stroke-width="1.1" />
-        <line x1="18" y1="16" x2="${boomX}" y2="${boomY}" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round" />
+              fill="${color}" fill-opacity="${hullFillOpacity}" stroke="#ffffff" ${hullStrokeDash} style="filter: ${hullShadow};"/>
+        <path d="M 14 27 L 22 27 L 21 41 L 15 41 Z" fill="#0f172a" opacity="${isGhost ? '0.45' : '0.85'}" />
+        ${isGennaker ? '' : `<path d="M 18 4 Q ${18 + sailSide * 5} 9 ${jibClewX} ${jibClewY} L 18 16 Z" fill="${jibFillColor}" stroke="#38bdf8" stroke-width="0.9" ${sailStrokeDash} />`}
+        <path d="M 18 16 Q ${bellyX} ${bellyY} ${boomX} ${boomY} L 18 36 Z" fill="${sailFillColor}" stroke="${color}" stroke-width="1.1" ${sailStrokeDash} />
+        <line x1="18" y1="16" x2="${boomX}" y2="${boomY}" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round" ${sailStrokeDash} />
         <circle cx="18" cy="16" r="2.0" fill="#ffffff" stroke="#0f172a" stroke-width="0.9" />
         <line x1="18" y1="43" x2="${rudX}" y2="${rudY}" stroke="#38bdf8" stroke-width="2.8" stroke-linecap="round" />
         <circle cx="18" cy="43" r="1.6" fill="#ffffff" stroke="#0f172a" stroke-width="0.7" />
@@ -294,9 +305,13 @@ function getGameBoatMarkerHtml(p) {
   const speedStr = `${speedKnots.toFixed(1)}kts`;
   let badgeHtml = '';
   const posLabel = p.pointOfSail || '풍상';
-  let labelText = `${p.name}-${posLabel}-${speedStr}`;
+  const namePrefix = p.isDemoHero ? '📱 ' : '';
+  let labelText = `${namePrefix}${p.name}-${posLabel}-${speedStr}`;
   let borderColor = p.color || '#38bdf8';
   const dotColor = p.color || '#38bdf8';
+  const pillExtraStyle = p.isDemoGhost
+    ? 'opacity: 0.58; border-style: dashed;'
+    : (p.isDemoHero ? 'box-shadow: 0 0 10px rgba(34, 211, 238, 0.55); background-color: rgba(8, 51, 68, 0.52);' : 'background-color: rgba(2, 6, 23, 0.18);');
 
   if (p.finishRank) {
     badgeHtml = `<div class="absolute -top-11 left-1/2 -translate-x-1/2 px-2.5 py-0.5 rounded-lg bg-emerald-600/35 border border-white/60 text-[10px] font-black text-white whitespace-nowrap shadow-xl backdrop-blur-[2px] overlay-text-shadow flex items-center space-x-1 z-50 pointer-events-none"><span>🏁</span><span>${p.finishRank}위 골인 (${p.elapsedSeconds}s)</span></div>`;
@@ -334,8 +349,8 @@ function getGameBoatMarkerHtml(p) {
     <div class="relative flex items-center justify-center pointer-events-auto cursor-pointer" onclick="inspectGamePlayer('${p.id}')">
       ${badgeHtml}
       ${getGameBoatSvg(p)}
-      <div class="absolute left-6 -top-3 px-2 py-0.5 rounded-full border text-[10px] font-extrabold text-white whitespace-nowrap shadow-xl flex items-center space-x-1.5 z-40 pointer-events-none backdrop-blur-[2px] overlay-text-shadow" style="border-color: ${borderColor}; background-color: rgba(2, 6, 23, 0.18);">
-        <span class="w-2 h-2 rounded-full animate-pulse" style="background-color: ${dotColor};"></span>
+      <div class="absolute left-6 -top-3 px-2 py-0.5 rounded-full border text-[10px] font-extrabold text-white whitespace-nowrap shadow-xl flex items-center space-x-1.5 z-40 pointer-events-none backdrop-blur-[2px] overlay-text-shadow" style="border-color: ${borderColor}; ${pillExtraStyle}">
+        <span class="w-2 h-2 rounded-full ${p.isDemoGhost ? '' : 'animate-pulse'}" style="background-color: ${dotColor};"></span>
         <span class="text-white font-extrabold tracking-tight">${labelText}</span>
       </div>
     </div>
@@ -487,17 +502,19 @@ function renderGamePlayers(players) {
   players.forEach(p => {
     let marker = gamePlayerMarkers[p.id];
     const newHtml = getGameBoatMarkerHtml(p);
-    const stateKey = `${p.heading}_${p.rudderAngle}_${p.mainSheetAngle}_${p.jibSheetAngle}_${p.isGennakerHoisted}_${(p.speedKnots || 0).toFixed(1)}_${p.isOcs}_${p.isPenalized}_${p.penaltyTargetDeg || 360}_${p.penaltyRotatedDeg}_${p.finishRank}_${p.inNoGo}_${Math.floor(p.noGoTimeSec || 0)}_${p.pointOfSail}_${p.isDraggedByBus}_${Math.floor((p.draggedRemainingSec || 0) * 10)}`;
+    const stateKey = `${p.heading}_${p.rudderAngle}_${p.mainSheetAngle}_${p.jibSheetAngle}_${p.isGennakerHoisted}_${(p.speedKnots || 0).toFixed(1)}_${p.isOcs}_${p.isPenalized}_${p.penaltyTargetDeg || 360}_${p.penaltyRotatedDeg}_${p.finishRank}_${p.inNoGo}_${Math.floor(p.noGoTimeSec || 0)}_${p.pointOfSail}_${p.isDraggedByBus}_${Math.floor((p.draggedRemainingSec || 0) * 10)}_${!!p.isDemoHero}_${!!p.isDemoGhost}`;
+    const desiredZ = p.isDemoHero ? 970 : (p.isDemoGhost ? 905 : 950);
 
     if (!marker) {
       marker = L.marker([p.lat, p.lon], {
         icon: L.divIcon({ className: 'game-yacht-marker-div', iconSize: [36, 54], iconAnchor: [18, 27], html: newHtml }),
-        zIndexOffset: 950
+        zIndexOffset: desiredZ
       }).addTo(map);
       marker._lastStateKey = stateKey;
       gamePlayerMarkers[p.id] = marker;
     } else {
       marker.setLatLng([p.lat, p.lon]);
+      if (typeof marker.setZIndexOffset === 'function') marker.setZIndexOffset(desiredZ);
       if (marker._lastStateKey !== stateKey) {
         const el = marker.getElement();
         if (el) el.innerHTML = newHtml;
@@ -516,6 +533,9 @@ function renderGamePlayerTrail(p, isFull) {
   if (!p || !p.id) return;
   const boatColor = p.color || '#00f0ff';
 
+  const isGhost = !!p.isDemoGhost;
+  const isHero = !!p.isDemoHero;
+
   if (isFull) {
     if (gamePlayerTrails[p.id] && typeof gamePlayerTrails[p.id].clearLayers === 'function') {
       try { map.removeLayer(gamePlayerTrails[p.id]); } catch (_) {}
@@ -524,7 +544,12 @@ function renderGamePlayerTrail(p, isFull) {
     const latlngs = (p.trail || []).map(pt => [pt.lat, pt.lon]);
     if (latlngs.length < 2) return;
     if (!gamePlayerTrails[p.id]) {
-      gamePlayerTrails[p.id] = L.polyline(latlngs, { color: boatColor, weight: 3.0, opacity: 0.85 }).addTo(map);
+      gamePlayerTrails[p.id] = L.polyline(latlngs, {
+        color: boatColor,
+        weight: isGhost ? 2.0 : (isHero ? 3.5 : 3.0),
+        opacity: isGhost ? 0.32 : (isHero ? 0.92 : 0.85),
+        dashArray: isGhost ? '4, 6' : null
+      }).addTo(map);
     } else {
       gamePlayerTrails[p.id].setLatLngs(latlngs);
     }
@@ -568,8 +593,9 @@ function renderGamePlayerTrail(p, isFull) {
       const t = Math.max(0, Math.min(1, ((p1.dist + p2.dist) * 0.5) / maxDistM));
       L.polyline([[p1.lat, p1.lon], [p2.lat, p2.lon]], {
         color: boatColor,
-        weight: parseFloat(Math.max(1.2, 3.2 - 1.8 * t).toFixed(2)),
-        opacity: parseFloat(Math.max(0.04, 0.90 * Math.pow(1.0 - t, 1.4)).toFixed(3)),
+        weight: parseFloat(Math.max(1.0, (isGhost ? 2.0 : 3.2) - 1.6 * t).toFixed(2)),
+        opacity: parseFloat(Math.max(0.04, (isGhost ? 0.32 : 0.90) * Math.pow(1.0 - t, 1.4)).toFixed(3)),
+        dashArray: isGhost ? '4, 6' : null,
         lineCap: 'round',
         lineJoin: 'round'
       }).addTo(lg);
@@ -668,13 +694,17 @@ function renderGameLeaderboard(players) {
       ? `<div class="pl-7 mt-0.5 text-[10px] font-bold text-rose-300 leading-tight break-words">↳ ${escapeHtml(penaltyDetail)}</div>`
       : '';
 
+    const demoTagHtml = p.isDemoHero
+      ? `<span class="text-[9px] font-black px-1 py-0.2 rounded bg-cyan-950/60 text-cyan-200 border border-cyan-400/70 ml-1">📱 리모콘</span>`
+      : (p.isDemoGhost ? `<span class="text-[9px] font-bold px-1 py-0.2 rounded bg-slate-800/40 text-slate-300 border border-dashed border-slate-500/70 ml-1">AI</span>` : '');
+
     item.innerHTML = `
-      <div class="w-full flex items-center justify-between gap-1">
+      <div class="w-full flex items-center justify-between gap-1 ${p.isDemoGhost ? 'opacity-70' : ''}">
         <div class="flex items-center space-x-2 truncate mr-1">
           <div class="${rankBadgeStyle}">${rankNumber}</div>
-          <div class="w-2.5 h-2.5 rounded-full flex-shrink-0" style="background-color: ${p.color};"></div>
+          <div class="w-2.5 h-2.5 rounded-full flex-shrink-0 ${p.isDemoGhost ? 'border border-dashed border-white/70 opacity-60' : ''}" style="background-color: ${p.color};"></div>
           <div class="truncate">
-            <span class="font-extrabold text-white text-xs">${escapeHtml(p.name)}</span>
+            <span class="font-extrabold text-white text-xs">${escapeHtml(p.name)}</span>${demoTagHtml}
             <span class="text-[10px] text-slate-300 ml-1 font-mono">${(p.speedKnots || 0).toFixed(1)}k</span>
           </div>
         </div>

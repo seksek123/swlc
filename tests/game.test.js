@@ -28,6 +28,7 @@ const {
   adjudicateBoatCollision
 } = require('../src/engine/worldSailingRules');
 const { generateRaceBriefing } = require('../src/engine/coachBriefing');
+const { computeDemoAutopilotControls } = require('../src/engine/demoAutopilot');
 const { bumpVersion } = require('../scripts/bump_version');
 
 const ROOT_DIR = path.resolve(__dirname, '..');
@@ -253,7 +254,32 @@ async function testLiveGameServer() {
       ws.close();
     }
 
-    console.log(`✓ Live Game Server HTTP + WS (v${pkg.version}, ${assetUrls.size} assets) verified`);
+    // 7. Live Demo Mode REST API (/api/game/demo/start, /api/game/control, /api/game/demo/stop)
+    const demoStart = await httpRequest(port, 'POST', '/api/game/demo/start', { countdownSeconds: 6 });
+    assert.strictEqual(demoStart.status, 200);
+    assert.strictEqual(demoStart.json.isDemoMode, true);
+    assert.strictEqual(demoStart.json.demoHeroId, 'demo_hero');
+    assert.strictEqual(demoStart.json.state.courseType, 'L1');
+    assert.strictEqual(demoStart.json.state.players.length, 3);
+    const liveHero = demoStart.json.state.players.find(p => p.id === 'demo_hero');
+    const liveAi1 = demoStart.json.state.players.find(p => p.id === 'demo_ai_1');
+    const liveAi2 = demoStart.json.state.players.find(p => p.id === 'demo_ai_2');
+    assert.ok(liveHero && liveHero.isDemoHero && !liveHero.isDemoGhost);
+    assert.ok(liveAi1 && liveAi1.isDemoGhost && !liveAi1.isDemoHero);
+    assert.ok(liveAi2 && liveAi2.isDemoGhost && !liveAi2.isDemoHero);
+
+    const heroCtrlRes = await httpRequest(port, 'POST', '/api/game/control', {
+      playerId: 'demo_hero',
+      controls: { rudderAngle: -18, mainSheetAngle: 22, jibSheetAngle: 18, isGennakerHoisted: false }
+    });
+    assert.strictEqual(heroCtrlRes.status, 200);
+
+    const demoStop = await httpRequest(port, 'POST', '/api/game/demo/stop', {});
+    assert.strictEqual(demoStop.status, 200);
+    assert.strictEqual(demoStop.json.isDemoMode, false);
+    assert.strictEqual(demoStop.json.state.players.length, 0);
+
+    console.log(`✓ Live Game Server HTTP + WS + Demo API (v${pkg.version}, ${assetUrls.size} assets) verified`);
   } finally {
     if (!child.killed) {
       child.kill('SIGTERM');
@@ -681,11 +707,142 @@ function testCoachBriefingEngine() {
   console.log('✓ Olympic Head Coach post-race per-boat briefing engine verified');
 }
 
+async function testDemoModeEndToEndL1Race() {
+  const ctx = new CourseContext();
+  const ge = new GameEngine(ctx, () => {});
+  try {
+    const startState = ge.startDemoMode({ countdownSeconds: 4, restartDelayMs: 120 });
+    // Clear timers so we run deterministic physics ticks in unit test
+    ge.stopPhysicsLoop();
+    if (ge.countdownInterval) {
+      clearInterval(ge.countdownInterval);
+      ge.countdownInterval = null;
+    }
+
+    assert.strictEqual(startState.isDemoMode, true);
+    assert.strictEqual(startState.demoRoundNumber, 1);
+    assert.strictEqual(startState.courseType, 'L1');
+    assert.strictEqual(ge.players.size, 3);
+
+    const hero = ge.players.get('demo_hero');
+    const ai1 = ge.players.get('demo_ai_1');
+    const ai2 = ge.players.get('demo_ai_2');
+    assert.ok(hero && hero.isDemoHero && !hero.isDemoGhost && !hero.isDemoBot);
+    assert.ok(ai1 && !ai1.isDemoHero && ai1.isDemoGhost && ai1.isDemoBot);
+    assert.ok(ai2 && !ai2.isDemoHero && ai2.isDemoGhost && ai2.isDemoBot);
+
+    // 1. Verify demo_hero is NEVER auto-steered inside gameEngine.js
+    const initHeroCtrl = {
+      rudder: hero.rudderAngle,
+      main: hero.mainSheetAngle,
+      jib: hero.jibSheetAngle,
+      gen: hero.isGennakerHoisted
+    };
+    for (let i = 0; i < 8; i++) {
+      ge.updatePhysics(0.05);
+    }
+    assert.strictEqual(hero.rudderAngle, initHeroCtrl.rudder, 'demo_hero rudder must remain untouched without remote control');
+    assert.strictEqual(hero.mainSheetAngle, initHeroCtrl.main, 'demo_hero main sheet must remain untouched without remote control');
+    assert.strictEqual(hero.jibSheetAngle, initHeroCtrl.jib, 'demo_hero jib sheet must remain untouched without remote control');
+    assert.strictEqual(hero.isGennakerHoisted, initHeroCtrl.gen, 'demo_hero gennaker must remain untouched without remote control');
+    assert.ok(
+      ai1.rudderAngle !== initHeroCtrl.rudder || ai1.mainSheetAngle !== initHeroCtrl.main,
+      'Ghost AI rivals must actively autopilot server-side'
+    );
+
+    // 2. Now simulate Dashboard Demo Remote sending synced GAME_CONTROL inputs at 10Hz over L1 course
+    const heroMem = {};
+    let gennakerOnTicks = 0;
+    let gennakerOffTicks = 0;
+    let maxTicks = 8000;
+
+    for (let tick = 0; tick < maxTicks; tick++) {
+      if (ge.status === 'COUNTDOWN_30S' && tick > 0 && tick % 20 === 0) {
+        ge.countdownSeconds--;
+        if (ge.countdownSeconds <= 0) {
+          ge.triggerStartGun();
+        }
+      }
+
+      if (tick % 2 === 0 && hero.status !== 'FINISHED') {
+        const plan = computeDemoAutopilotControls(hero, {
+          gameStatus: ge.status,
+          countdownSeconds: ge.countdownSeconds,
+          courseType: ge.courseType,
+          windDirection: ge.windDirection,
+          windSpeed: ge.windSpeed,
+          marks: ge.raceManager.marks,
+          hangangBuses: ge.hangangBuses,
+          players: Array.from(ge.players.values()),
+          memory: heroMem
+        });
+        ge.updatePlayerControl('demo_hero', {
+          rudderAngle: plan.rudderAngle,
+          mainSheetAngle: plan.mainSheetAngle,
+          jibSheetAngle: plan.jibSheetAngle,
+          isGennakerHoisted: plan.isGennakerHoisted
+        });
+      }
+
+      ge.updatePhysics(0.05);
+      if (ge.status === 'RACING' && hero.status !== 'FINISHED') {
+        if (hero.isGennakerHoisted) gennakerOnTicks++;
+        else gennakerOffTicks++;
+      }
+
+      if (hero.status === 'FINISHED' && ai1.status === 'FINISHED' && ai2.status === 'FINISHED') {
+        break;
+      }
+    }
+
+    assert.strictEqual(hero.hasPassedStart, true, 'demo_hero must start legally');
+    assert.deepStrictEqual(
+      hero.marksRounded,
+      ['mark1', 'mark2', 'mark4', 'mark1', 'mark2'],
+      `demo_hero must complete all L1 marks in order (got ${JSON.stringify(hero.marksRounded)}, leg=${hero.leg}, ocs=${hero.isOcs}, pen=${hero.isPenalized}, gate=${hero.isGatePenalized})`
+    );
+    assert.strictEqual(hero.status, 'FINISHED', 'demo_hero must finish the L1 course via remote controls');
+    assert.strictEqual(hero.finishRank, 1, `Elite remote hero must finish #1 (got #${hero.finishRank})`);
+    assert.ok(gennakerOnTicks > 10 && gennakerOffTicks > 10, 'Elite hero must deploy gennaker downwind and drop upwind');
+    assert.ok(ai1.leg >= 4 || ai1.status === 'FINISHED', `AI-1 must actively progress through L1 (leg=${ai1.leg})`);
+    assert.ok(ai2.leg >= 4 || ai2.status === 'FINISHED', `AI-2 must actively progress through L1 (leg=${ai2.leg})`);
+
+    // 3. Verify infinite auto-restart loop after Demo race completes
+    assert.strictEqual(ge.status, 'FINISHED', `All 3 Demo boats should finish (ai1=${ai1.status}, ai2=${ai2.status})`);
+    assert.ok(ge.demoRestartTimeout !== null, 'Demo Mode must schedule next round automatically when finished');
+    await new Promise(r => setTimeout(r, 250));
+    ge.stopPhysicsLoop();
+    if (ge.countdownInterval) {
+      clearInterval(ge.countdownInterval);
+      ge.countdownInterval = null;
+    }
+    assert.strictEqual(ge.isDemoMode, true, 'Demo Mode must remain active across auto-restart');
+    assert.strictEqual(ge.demoRoundNumber, 2, `Demo Mode must auto-advance to Round 2 (got ${ge.demoRoundNumber})`);
+    assert.strictEqual(ge.status, 'COUNTDOWN_30S', 'Restarted Demo round must enter countdown');
+    assert.strictEqual(ge.players.size, 3, 'Restarted Demo round must spawn 3 yachts');
+    assert.strictEqual(ge.players.get('demo_hero').leg, 1, 'Restarted Demo hero must reset cleanly to Leg 1');
+
+    // 4. Verify stopping Demo Mode cancels infinite loop permanently
+    const stoppedState = ge.stopDemoMode();
+    assert.strictEqual(stoppedState.isDemoMode, false);
+    assert.strictEqual(ge.demoRoundNumber, 0);
+    assert.strictEqual(ge.demoRestartTimeout, null);
+    assert.strictEqual(ge.players.size, 0);
+    await new Promise(r => setTimeout(r, 180));
+    assert.strictEqual(ge.isDemoMode, false, 'Stopped Demo Mode must NOT auto-restart');
+    assert.strictEqual(ge.players.size, 0);
+  } finally {
+    ge.destroy();
+  }
+
+  console.log('✓ Demo Mode infinite L1 race loop (remote-only hero #1 + ghost AI rivals + clean exit) verified');
+}
+
 function testDashboardAndRemoteHygiene() {
   const dashHtml = fs.readFileSync(path.join(ROOT_DIR, 'public/dashboard/index.html'), 'utf8');
   const dashCss = fs.readFileSync(path.join(ROOT_DIR, 'public/dashboard/css/dashboard.css'), 'utf8');
   const remoteHtml = fs.readFileSync(path.join(ROOT_DIR, 'public/remote/index.html'), 'utf8');
-  const jsFiles = ['01-map-and-bridges.js', '02-game-render.js', '03-qr-and-ws.js', '04-init.js', '05-how-to-play.js'];
+  const jsFiles = ['01-map-and-bridges.js', '02-game-render.js', '03-qr-and-ws.js', '04-init.js', '05-how-to-play.js', '06-demo-mode.js'];
 
   // 1. Zero non-game UI remnants in dashboard
   const forbiddenUiTokens = [
@@ -726,7 +883,7 @@ function testDashboardAndRemoteHygiene() {
     combinedJs.includes('getHangangBusIconMetrics') &&
     combinedJs.includes('bus.dangerRadiusM || 68.0') &&
     combinedJs.includes('zIndexOffset: 880') &&
-    combinedJs.includes('zIndexOffset: 950') &&
+    (combinedJs.includes('zIndexOffset: 950') || combinedJs.includes('p.isDemoHero ? 970 : (p.isDemoGhost ? 905 : 950)')) &&
     combinedJs.includes("'17.6'") &&
     combinedJs.includes('let isFullTrailMode = false') &&
     combinedJs.includes('const maxDistM = 200.0') &&
@@ -798,6 +955,21 @@ function testDashboardAndRemoteHygiene() {
     combinedJs.includes('penaltyTargetDeg'),
     'Dashboard must expose Coach Briefing modal, boat selector tabs, and unified 360° penalty display'
   );
+  assert.ok(
+    dashHtml.includes('id="btnDemoMode"') &&
+    dashHtml.includes('id="qrAndDemoSlot"') &&
+    dashHtml.includes('id="demoRemoteOverlay"') &&
+    dashHtml.includes('id="demoRemoteShell"') &&
+    dashHtml.includes('id="demoFingerCursor"') &&
+    dashHtml.includes('/shared/demoAutopilot.js') &&
+    dashHtml.includes('/dashboard/js/06-demo-mode.js') &&
+    combinedJs.includes('toggleDemoMode') &&
+    combinedJs.includes('syncDemoModeFromState') &&
+    combinedJs.includes('isDemoGhost') &&
+    combinedJs.includes('isDemoHero') &&
+    combinedJs.includes('stroke-dasharray'),
+    'Dashboard must include Demo Mode button, 1:1 Remote overlay over QR box, and faded/dashed AI rival rendering'
+  );
 
   for (const m of dashHtml.matchAll(/\bon(?:click|change|input|submit)=["']([^"']+)["']/gi)) {
     for (const c of m[1].matchAll(/(?<!\.)\b([a-zA-Z_$][a-zA-Z0-9_$]*)\s*\(/g)) {
@@ -839,6 +1011,7 @@ async function run() {
   testCoursesAndHangangBus();
   testWorldSailingVisualCollisions();
   testCoachBriefingEngine();
+  await testDemoModeEndToEndL1Race();
   await testLiveGameServer();
   testDashboardAndRemoteHygiene();
   console.log('\n>>> ALL YACHT_RACE_GAME VERIFICATION TESTS PASSED (100%)! <<<\n');

@@ -101,6 +101,9 @@ app.use(express.urlencoded({ extended: true, limit: '5mb' }));
 app.get('/shared/hanRiverShore.js', (req, res) => {
   res.sendFile(path.join(__dirname, 'src', 'engine', 'hanRiverShore.js'));
 });
+app.get('/shared/demoAutopilot.js', (req, res) => {
+  res.sendFile(path.join(__dirname, 'src', 'engine', 'demoAutopilot.js'));
+});
 
 app.get('/', (req, res) => res.redirect('/dashboard/'));
 app.get(['/dashboard', '/dashboard/'], (req, res) => res.sendFile(path.join(__dirname, 'public', 'dashboard', 'index.html')));
@@ -155,6 +158,26 @@ app.post('/api/game/reset', requireLocalAdmin, (req, res) => {
   }
   gameEngine.resetGame();
   res.json({ success: true, status: gameEngine.status, state: gameEngine.getGameState() });
+});
+
+// Demo Mode API (L1 3-boat showcase: 1 remote-synced hero + 2 faded dashed AI rivals)
+app.post('/api/game/demo/start', requireLocalAdmin, (req, res) => {
+  const state = gameEngine.startDemoMode(req.body || {});
+  res.json({
+    success: true,
+    isDemoMode: true,
+    demoHeroId: gameEngine.demoHeroId,
+    state
+  });
+});
+
+app.post('/api/game/demo/stop', requireLocalAdmin, (req, res) => {
+  const state = gameEngine.stopDemoMode();
+  res.json({
+    success: true,
+    isDemoMode: false,
+    state
+  });
 });
 
 app.post('/api/game/course', requireLocalAdmin, (req, res) => {

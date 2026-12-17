@@ -266,6 +266,9 @@ function handleGameStateUpdate(state) {
   if (state.hangangBuses) {
     renderHangangBuses(state.hangangBuses);
   }
+  if (typeof syncDemoModeFromState === 'function') {
+    syncDemoModeFromState(state);
+  }
 }
 
 // Bootstrap

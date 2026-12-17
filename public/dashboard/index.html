@@ -96,6 +96,11 @@
         <span>게임방법</span>
       </button>
 
+      <button id="btnDemoMode" onclick="toggleDemoMode()" class="px-2.5 py-1 bg-cyan-950/85 hover:bg-cyan-800/90 text-cyan-200 hover:text-white border border-cyan-400/70 rounded-md text-xs font-bold transition flex items-center space-x-1 whitespace-nowrap shadow-sm" title="L1 코스 가상 요트 3척 데모 경기 (리모콘 1:1 연동 시연)">
+        <i class="fa-solid fa-clapperboard text-cyan-300 text-xs"></i>
+        <span id="btnDemoModeLabel">데모모드</span>
+      </button>
+
       <button id="btnCoachBriefing" onclick="openCoachBriefingModal()" class="hidden sm:flex px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-600/70 rounded-md text-xs font-bold transition items-center space-x-1 whitespace-nowrap" title="참가 선박별 수석 요트 지도자 경기 브리핑 보기">
         <i class="fa-solid fa-clipboard-list text-cyan-300 text-xs"></i>
         <span>경기 브리핑</span>
@@ -306,7 +311,8 @@
         </div>
       </div>
 
-      <!-- 2. Player Join QR Code ONLY (Transparent Glass, High-Contrast Scan Box) -->
+      <!-- 2. Player Join QR Code & Live Demo Remote Overlay Slot -->
+      <div id="qrAndDemoSlot" class="relative w-full flex-shrink-0">
       <div id="qrHubCard" class="flex flex-col bg-slate-950/15 border border-purple-400/50 rounded-2xl p-3 shadow-2xl backdrop-blur-[2px] overlay-text-shadow w-full text-white pointer-events-auto flex-shrink-0 transition-all" style="background-color: rgba(2, 6, 23, 0.16);">
         <div class="flex items-center justify-between pb-1.5 border-b border-slate-700/30 cursor-pointer select-none" onclick="toggleQrHubCollapse()" title="플레이어 입장 QR 코드 접기/펼치기">
           <div class="flex items-center space-x-1.5">
@@ -352,6 +358,172 @@
           </div>
         </div>
       </div>
+
+      <!-- Demo Mode Live Synced Remote Controller (1:1 Mirror of /remote, overlaid over QR Box) -->
+      <div id="demoRemoteOverlay" class="hidden relative z-30 w-full bg-slate-950/92 border-2 border-cyan-400/85 rounded-2xl p-2 shadow-[0_0_28px_rgba(34,211,238,0.35)] backdrop-blur-md text-white pointer-events-auto flex flex-col space-y-1.5">
+        <!-- Demo Control Strip -->
+        <div class="flex items-center justify-between pb-1 border-b border-cyan-500/35">
+          <div class="flex items-center space-x-1.5">
+            <span class="px-1.5 py-0.5 rounded bg-cyan-500/20 border border-cyan-400/60 text-[10px] font-black text-cyan-200 flex items-center gap-1">
+              <i class="fa-solid fa-mobile-screen-button text-cyan-300"></i>
+              <span>데모 리모콘</span>
+            </span>
+            <span id="demoRoundBadge" class="text-[9px] font-bold text-slate-300">L1 최상급 · ∞</span>
+          </div>
+          <div class="flex items-center space-x-1">
+            <button id="btnDemoAutoToggle" type="button" onclick="toggleDemoRemoteAuto()" class="px-1.5 py-0.5 rounded bg-emerald-950/85 hover:bg-emerald-900 border border-emerald-400/70 text-[10px] font-black text-emerald-200 transition cursor-pointer" title="자동 최상급 주행 ↔ 직접 수동 조종 전환">🤖 자동</button>
+            <button type="button" onclick="toggleDemoMode()" class="w-5 h-5 flex items-center justify-center rounded bg-rose-950/80 hover:bg-rose-900 border border-rose-500/60 text-[10px] text-rose-200 transition cursor-pointer" title="데모모드 종료">
+              <i class="fa-solid fa-xmark"></i>
+            </button>
+          </div>
+        </div>
+
+        <!-- Remote Shell (Exact 1:1 Layout of /remote/index.html) -->
+        <div id="demoRemoteShell" class="relative flex flex-col space-y-1.5">
+          <!-- Remote Top Header -->
+          <div class="bg-slate-900/95 border border-slate-700/80 rounded-xl px-2 py-1 flex items-center justify-between">
+            <div class="flex items-center gap-1.5 min-w-0">
+              <span id="demoRemPlayerDot" class="w-2.5 h-2.5 rounded-full bg-cyan-400 shrink-0 shadow-[0_0_8px_#00f0ff]"></span>
+              <span id="demoRemPlayerName" class="text-[11px] font-black text-white truncate">최상급 리모콘호</span>
+              <span id="demoRemRank" class="px-1.5 py-0.2 rounded bg-cyan-950/80 text-cyan-300 border border-cyan-700/60 font-mono text-[10px] font-black shrink-0">#1</span>
+            </div>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <span id="demoRemRaceStatus" class="text-[9px] font-extrabold text-amber-300">대기</span>
+              <span id="demoRemClock" class="text-[11px] font-mono font-black text-yellow-300">00:08</span>
+            </div>
+          </div>
+
+          <!-- Live Action Sync Indicator -->
+          <div id="demoActionBadge" class="px-2 py-0.5 rounded-lg bg-cyan-950/75 border border-cyan-500/50 text-[10px] font-extrabold text-cyan-100 truncate text-center shadow-inner">
+            🤖 리모콘과 요트가 1:1 동기화 중...
+          </div>
+
+          <!-- 3-Column Compact Telemetry Strip -->
+          <div class="grid grid-cols-3 gap-1 text-center">
+            <div class="bg-slate-900/90 border border-slate-800 rounded-lg py-0.5 px-1">
+              <div class="text-[9px] text-slate-400 font-bold leading-tight">속도</div>
+              <div class="font-mono text-xs font-black text-cyan-300 leading-tight"><span id="demoRemSpeed">0.0</span><span class="text-[9px] text-slate-400 ml-0.5">kts</span></div>
+            </div>
+            <div class="bg-slate-900/90 border border-slate-800 rounded-lg py-0.5 px-1">
+              <div class="text-[9px] text-slate-400 font-bold leading-tight">풍상/범주</div>
+              <div class="text-[10px] font-black text-white truncate leading-tight"><span id="demoRemPos">풍상</span> <span id="demoRemTwa" class="text-slate-300 font-mono">45°</span></div>
+            </div>
+            <div class="bg-slate-900/90 border border-slate-800 rounded-lg py-0.5 px-1 flex flex-col justify-center items-center">
+              <div class="text-[9px] text-slate-400 font-bold leading-tight">세일 트림</div>
+              <span id="demoRemTrimBadge" class="text-[9px] font-black px-1.5 rounded bg-emerald-950/80 text-emerald-300 border border-emerald-500/50">최적</span>
+            </div>
+          </div>
+
+          <!-- Hero Gennaker Switch -->
+          <div id="demoZoneGennaker" class="bg-slate-900/80 border-2 border-fuchsia-500/60 rounded-xl p-1.5 transition-all control-zone-gennaker">
+            <div class="flex items-center justify-between gap-1.5">
+              <button id="demoGennakerBtn" type="button" onclick="handleDemoGennakerClick()" class="flex-1 py-1 px-2 rounded-lg border border-fuchsia-400/70 bg-slate-800/90 hover:bg-slate-700 font-black text-[11px] text-white flex items-center justify-between transition active:scale-95 cursor-pointer">
+                <span class="flex items-center gap-1.5">
+                  <i id="demoGennakerIcon" class="fa-solid fa-parachute-box text-fuchsia-300 text-xs"></i>
+                  <span id="demoGennakerLabel">제네이커 전개</span>
+                </span>
+                <span id="demoGennakerStatus" class="text-[10px] font-mono font-black px-1.5 py-0.2 rounded bg-slate-950 text-slate-300 border border-slate-600">OFF</span>
+              </button>
+            </div>
+            <div id="demoGennakerAdvice" class="text-[9px] text-fuchsia-200/90 font-bold text-center mt-0.5 truncate">풍상 항해 (제네이커 OFF 권장)</div>
+          </div>
+
+          <!-- Side-by-side Jib & Main Vertical Sliders -->
+          <div class="grid grid-cols-2 gap-1.5">
+            <!-- LEFT: JIB -->
+            <div id="demoZoneJib" class="bg-slate-900/75 border-2 border-sky-400/75 rounded-xl p-1.5 flex flex-col items-center justify-between control-zone-jib transition-all">
+              <div class="w-full flex items-center justify-between px-0.5">
+                <span class="font-black text-[11px] text-sky-200">집 세일</span>
+                <span id="demoJibVal" class="font-mono text-sky-300 font-black text-sm leading-none">20°</span>
+              </div>
+              <div class="w-full flex items-stretch justify-center gap-1 my-1">
+                <div class="flex flex-col justify-between text-[8px] text-slate-300 font-mono text-right py-0.5 shrink-0">
+                  <span class="text-sky-300 font-bold">70°</span>
+                  <span>35°</span>
+                  <span class="text-white font-bold">8°</span>
+                </div>
+                <div id="demoJibTrack" class="relative w-10 h-[92px] bg-slate-950/85 rounded-xl border-2 border-sky-400/75 p-1 flex items-center justify-center cursor-pointer select-none touch-none shadow-inner overflow-hidden">
+                  <div class="absolute inset-y-1.5 w-2.5 bg-slate-800/90 rounded-full overflow-hidden">
+                    <div id="demoJibFill" class="absolute bottom-0 w-full bg-gradient-to-t from-blue-600 via-sky-500 to-cyan-300 rounded-full" style="height: 20%;"></div>
+                  </div>
+                  <div id="demoJibThumb" class="absolute left-1/2 -translate-x-1/2 w-7 h-7 rounded-full bg-gradient-to-tr from-blue-600 via-sky-500 to-cyan-300 border-2 border-white shadow-lg flex items-center justify-center pointer-events-none" style="bottom: 14px;">
+                    <i class="fa-solid fa-up-down text-white text-[10px]"></i>
+                  </div>
+                  <input id="demoJibSlider" type="range" min="8" max="70" value="20" class="sr-only">
+                </div>
+              </div>
+              <div class="grid grid-cols-2 gap-1 w-full">
+                <button type="button" onclick="handleDemoStepBtn('jib', -5)" class="py-1 bg-slate-800/90 hover:bg-slate-700 border border-sky-400/60 rounded-lg text-sky-100 font-black text-[10px] active:scale-95 transition cursor-pointer">▼당김</button>
+                <button type="button" onclick="handleDemoStepBtn('jib', 5)" class="py-1 bg-slate-800/90 hover:bg-slate-700 border border-sky-400/60 rounded-lg text-sky-100 font-black text-[10px] active:scale-95 transition cursor-pointer">▲풀기</button>
+              </div>
+            </div>
+
+            <!-- RIGHT: MAIN -->
+            <div id="demoZoneMain" class="bg-slate-900/75 border-2 border-emerald-400/75 rounded-xl p-1.5 flex flex-col items-center justify-between control-zone-main transition-all">
+              <div class="w-full flex items-center justify-between px-0.5">
+                <span class="font-black text-[11px] text-emerald-200">메인 세일</span>
+                <span id="demoMainVal" class="font-mono text-emerald-300 font-black text-sm leading-none">20°</span>
+              </div>
+              <div class="w-full flex items-stretch justify-center gap-1 my-1">
+                <div class="flex flex-col justify-between text-[8px] text-slate-300 font-mono text-right py-0.5 shrink-0">
+                  <span class="text-emerald-300 font-bold">80°</span>
+                  <span>40°</span>
+                  <span class="text-white font-bold">8°</span>
+                </div>
+                <div id="demoMainTrack" class="relative w-10 h-[92px] bg-slate-950/85 rounded-xl border-2 border-emerald-400/75 p-1 flex items-center justify-center cursor-pointer select-none touch-none shadow-inner overflow-hidden">
+                  <div class="absolute inset-y-1.5 w-2.5 bg-slate-800/90 rounded-full overflow-hidden">
+                    <div id="demoMainFill" class="absolute bottom-0 w-full bg-gradient-to-t from-emerald-600 via-emerald-500 to-teal-300 rounded-full" style="height: 18%;"></div>
+                  </div>
+                  <div id="demoMainThumb" class="absolute left-1/2 -translate-x-1/2 w-7 h-7 rounded-full bg-gradient-to-tr from-emerald-600 via-emerald-500 to-teal-300 border-2 border-white shadow-lg flex items-center justify-center pointer-events-none" style="bottom: 12px;">
+                    <i class="fa-solid fa-up-down text-white text-[10px]"></i>
+                  </div>
+                  <input id="demoMainSlider" type="range" min="8" max="80" value="20" class="sr-only">
+                </div>
+              </div>
+              <div class="grid grid-cols-2 gap-1 w-full">
+                <button type="button" onclick="handleDemoStepBtn('main', -5)" class="py-1 bg-slate-800/90 hover:bg-slate-700 border border-emerald-400/60 rounded-lg text-emerald-100 font-black text-[10px] active:scale-95 transition cursor-pointer">▼당김</button>
+                <button type="button" onclick="handleDemoStepBtn('main', 5)" class="py-1 bg-slate-800/90 hover:bg-slate-700 border border-emerald-400/60 rounded-lg text-emerald-100 font-black text-[10px] active:scale-95 transition cursor-pointer">▲풀기</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Bottom Emphasized Horizontal Rudder Wheel -->
+          <div id="demoZoneRudder" class="bg-slate-900/80 border-2 border-cyan-400/85 rounded-xl p-1.5 space-y-1 control-zone-rudder transition-all">
+            <div class="flex items-center justify-between px-0.5">
+              <span class="font-black text-[11px] text-white flex items-center gap-1">
+                <i class="fa-solid fa-compass-drafting text-cyan-400 text-[11px]"></i>
+                <span>러더 (방향타)</span>
+              </span>
+              <span id="demoRudderVal" class="font-mono text-cyan-300 font-black text-xs">0° 직진</span>
+            </div>
+            <div id="demoRudderTrack" class="relative w-full h-9 flex items-center cursor-pointer select-none touch-none">
+              <div class="w-full h-4 rounded-full bg-gradient-to-r from-rose-600/90 via-slate-700/90 to-emerald-600/90 border border-cyan-400/70 shadow-inner relative flex items-center justify-between px-2">
+                <span class="text-[9px] font-black text-rose-100 pointer-events-none">◀ 좌</span>
+                <div class="w-0.5 h-5 bg-white rounded-full z-10"></div>
+                <span class="text-[9px] font-black text-emerald-100 pointer-events-none">우 ▶</span>
+              </div>
+              <div id="demoRudderThumb" class="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-7 h-7 rounded-full bg-gradient-to-tr from-cyan-600 via-cyan-400 to-sky-200 border-2 border-white shadow-xl flex items-center justify-center pointer-events-none">
+                <i class="fa-solid fa-dharmachakra text-slate-950 text-xs"></i>
+              </div>
+              <input id="demoRudderSlider" type="range" min="-35" max="35" value="0" class="sr-only">
+            </div>
+            <div class="grid grid-cols-5 gap-1 text-center">
+              <button type="button" onclick="handleDemoRudderBtn(-35)" class="py-1 bg-rose-950/85 border border-rose-500/80 hover:bg-rose-900 rounded-lg text-rose-100 font-black text-[10px] active:scale-95 transition cursor-pointer">◀끝</button>
+              <button type="button" onclick="handleDemoRudderBtn(-5, true)" class="py-1 bg-slate-800/90 hover:bg-slate-700 border border-slate-500 rounded-lg text-cyan-200 font-black text-[10px] active:scale-95 transition cursor-pointer">◀5°</button>
+              <button type="button" onclick="handleDemoRudderBtn(0)" class="py-1 bg-cyan-950/90 border border-cyan-400 hover:bg-cyan-900 rounded-lg text-cyan-100 font-black text-[10px] active:scale-95 transition cursor-pointer">0°</button>
+              <button type="button" onclick="handleDemoRudderBtn(5, true)" class="py-1 bg-slate-800/90 hover:bg-slate-700 border border-slate-500 rounded-lg text-cyan-200 font-black text-[10px] active:scale-95 transition cursor-pointer">5°▶</button>
+              <button type="button" onclick="handleDemoRudderBtn(35)" class="py-1 bg-emerald-950/85 border border-emerald-500/80 hover:bg-emerald-900 rounded-lg text-emerald-100 font-black text-[10px] active:scale-95 transition cursor-pointer">끝▶</button>
+            </div>
+          </div>
+
+          <!-- Animated Finger Pointer Over Live Demo Remote -->
+          <div id="demoFingerCursor" class="tut-finger-cursor pointer-events-none hidden">
+            <div class="tut-finger-ripple"></div>
+            <div class="text-xl drop-shadow-[0_3px_8px_rgba(0,0,0,0.95)]">👆</div>
+          </div>
+        </div>
+      </div>
+      </div><!-- /qrAndDemoSlot -->
 
       <!-- 3. Selected Player Inspector Card (Transparent Glass) -->
       <div id="inspectorCard" class="hidden flex flex-col w-full bg-slate-950/20 border border-cyan-500/40 rounded-2xl p-4 shadow-2xl backdrop-blur-[2px] overlay-text-shadow pointer-events-auto flex-shrink-0" style="background-color: rgba(2, 6, 23, 0.20);">
@@ -787,10 +959,12 @@
   </div>
 
   <script src="/shared/hanRiverShore.js"></script>
+  <script src="/shared/demoAutopilot.js"></script>
   <script src="/dashboard/js/01-map-and-bridges.js"></script>
   <script src="/dashboard/js/02-game-render.js"></script>
   <script src="/dashboard/js/03-qr-and-ws.js"></script>
   <script src="/dashboard/js/04-init.js"></script>
   <script src="/dashboard/js/05-how-to-play.js"></script>
+  <script src="/dashboard/js/06-demo-mode.js"></script>
 </body>
 </html>
