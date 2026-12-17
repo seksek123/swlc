@@ -769,6 +769,12 @@ function testDashboardAndRemoteHygiene() {
     dashHtml.includes('id="tutSliderMain"') &&
     dashHtml.includes('id="tutSliderJib"') &&
     dashHtml.includes('id="tutBtnGennaker"') &&
+    dashHtml.includes('id="tutTrackJib"') &&
+    dashHtml.includes('id="tutThumbJib"') &&
+    dashHtml.includes('id="tutTrackMain"') &&
+    dashHtml.includes('id="tutThumbMain"') &&
+    dashHtml.includes('id="tutTrackRudder"') &&
+    dashHtml.includes('id="tutThumbRudder"') &&
     dashHtml.includes('id="tutYachtSvg"') &&
     dashHtml.includes('/dashboard/js/05-how-to-play.js') &&
     combinedJs.includes('openHowToPlayModal') &&
@@ -776,8 +782,10 @@ function testDashboardAndRemoteHygiene() {
     combinedJs.includes('selectHowToPlayStep') &&
     combinedJs.includes('toggleHowToPlayAuto') &&
     combinedJs.includes('handleTutManualInput') &&
+    combinedJs.includes('handleTutStepBtn') &&
+    combinedJs.includes('handleTutRudderBtn') &&
     combinedJs.includes('handleTutGennakerClick'),
-    'Dashboard must include interactive How-To-Play popup with animated finger remote & live yacht SVG'
+    'Dashboard must include 1:1 mobile remote replica inside How-To-Play popup with vertical jib/main & bottom rudder wheel'
   );
   assert.ok(
     dashHtml.includes('id="coachBriefingModal"') &&

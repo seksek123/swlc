@@ -480,89 +480,196 @@
       <div class="flex-1 min-h-0 overflow-y-auto p-3 md:p-5">
         <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
 
-          <!-- Left Column: Interactive Mini Smartphone Remote -->
+          <!-- Left Column: Exact 1:1 Replica of Real Mobile Remote Controller -->
           <div class="lg:col-span-5 flex flex-col">
-            <div id="tutRemoteFrame" class="relative flex-1 bg-slate-950 border-[3px] border-slate-700 rounded-3xl p-3.5 shadow-2xl flex flex-col justify-between gap-2.5 overflow-hidden select-none">
-              <!-- Phone Top Notch & Telemetry -->
-              <div class="space-y-2">
-                <div class="flex items-center justify-between text-[10px] text-slate-400 font-mono border-b border-slate-800 pb-1.5">
-                  <span class="font-bold text-cyan-300">📱 스마트폰 리모콘</span>
-                  <span id="tutHudTrim" class="px-2 py-0.5 rounded bg-emerald-950/70 text-emerald-300 border border-emerald-600/50 font-sans font-black">최적 트림</span>
+            <div id="tutRemoteFrame" class="relative flex-1 bg-slate-950 border-[3px] border-slate-700 rounded-3xl p-2.5 shadow-2xl flex flex-col justify-between gap-2 overflow-hidden select-none">
+              <!-- Compact Top Player & Clock Header (Matches /remote) -->
+              <div class="bg-slate-900/95 border border-slate-700/80 rounded-2xl px-2.5 py-1.5 shadow flex items-center justify-between gap-2">
+                <div class="flex items-center space-x-2 min-w-0">
+                  <div class="w-8 h-8 rounded-xl border-2 border-white shadow flex items-center justify-center text-slate-950 bg-cyan-400 shrink-0">
+                    <i class="fa-solid fa-sailboat text-sm"></i>
+                  </div>
+                  <div class="min-w-0">
+                    <div class="flex items-center space-x-1.5">
+                      <span class="font-black text-sm text-white truncate">김민수</span>
+                      <span class="text-[11px] font-black px-1.5 py-0.5 rounded-md bg-emerald-950 text-emerald-300 border border-emerald-500 shrink-0">1위</span>
+                    </div>
+                    <div class="text-[10px] font-mono text-purple-300 font-black">L1 코스</div>
+                  </div>
                 </div>
-                <div class="grid grid-cols-3 gap-1.5 text-center">
-                  <div class="bg-slate-900 rounded-xl py-1.5 px-1 border border-emerald-500/30">
-                    <div class="text-[10px] text-slate-400 font-bold">선속</div>
-                    <div class="text-base font-black font-mono text-emerald-300"><span id="tutHudSpeed">8.2</span>k</div>
-                  </div>
-                  <div class="bg-slate-900 rounded-xl py-1.5 px-1 border border-cyan-500/30">
-                    <div class="text-[10px] text-slate-400 font-bold">진침로</div>
-                    <div class="text-base font-black font-mono text-cyan-300"><span id="tutHudHeading">55</span>°</div>
-                  </div>
-                  <div class="bg-slate-900 rounded-xl py-1.5 px-1 border border-amber-500/30">
-                    <div class="text-[10px] text-slate-400 font-bold">범주 상태</div>
-                    <div id="tutHudPos" class="text-xs font-black text-amber-300 mt-0.5 truncate">클로즈홀드</div>
-                  </div>
+                <div class="text-right shrink-0">
+                  <div class="inline-block px-2 py-0.5 rounded-full text-[10px] font-black bg-emerald-950 text-emerald-300 border border-emerald-500">경기 중</div>
+                  <div class="font-mono text-sm font-black text-slate-100 leading-tight mt-0.5">00:42</div>
                 </div>
               </div>
 
-              <!-- Control 1: Gennaker Button -->
-              <div id="tutCardGennaker" class="rounded-2xl p-2 bg-slate-900 border-2 border-fuchsia-500/40 transition-all">
-                <button id="tutBtnGennaker" type="button" onclick="handleTutGennakerClick()" class="w-full py-2 px-3 rounded-xl border border-fuchsia-400/50 bg-slate-800 hover:bg-slate-700 text-white font-black text-xs flex items-center justify-between transition cursor-pointer">
-                  <span class="flex items-center space-x-2">
-                    <i class="fa-solid fa-parachute-box text-fuchsia-300 text-sm"></i>
-                    <span>제네이커 (풍하 부스트)</span>
+              <!-- Concise 1-Row Sailing Telemetry Strip (Matches /remote) -->
+              <div class="bg-slate-900/90 border border-slate-800 rounded-2xl px-2.5 py-1.5 shadow space-y-1">
+                <div class="grid grid-cols-3 gap-1.5 items-center text-center">
+                  <div class="bg-slate-950/80 rounded-xl py-1 px-1 border border-emerald-500/30">
+                    <div class="text-[10px] font-bold text-slate-300">선속</div>
+                    <div class="text-lg font-black text-emerald-400 font-mono leading-tight"><span id="tutHudSpeed">8.2</span><span class="text-[10px] font-bold text-emerald-300 ml-0.5">k</span></div>
+                  </div>
+                  <div class="bg-slate-950/80 rounded-xl py-1 px-1 border border-cyan-500/30">
+                    <div class="text-[10px] font-bold text-slate-300">진침로</div>
+                    <div class="text-lg font-black text-cyan-300 font-mono leading-tight"><span id="tutHudHeading">55</span>°</div>
+                  </div>
+                  <div class="bg-slate-950/80 rounded-xl py-1 px-1 border border-amber-500/30">
+                    <div class="text-[10px] font-bold text-slate-300">풍각 / <span class="font-mono text-blue-300">25.0</span>k</div>
+                    <div class="text-lg font-black text-amber-400 font-mono leading-tight"><span id="tutHudAwa">55</span>°</div>
+                  </div>
+                </div>
+                <div class="flex items-center justify-between gap-1.5 text-[11px]">
+                  <span id="tutHudPos" class="px-2 py-0.5 rounded-lg font-black bg-cyan-950 text-cyan-300 border border-cyan-600 truncate shrink-0">클로즈홀드</span>
+                  <span id="tutHudTrim" class="px-2 py-0.5 rounded-lg font-black bg-slate-800 text-emerald-300 border border-slate-700 truncate flex-1 text-right">✅ 최적 트림</span>
+                </div>
+              </div>
+
+              <!-- [CONTROL 1] GENNAKER HERO SWITCH (Matches /remote) -->
+              <div id="tutCardGennaker" class="bg-slate-900 border-2 border-fuchsia-500/60 rounded-2xl p-1.5 shadow-lg control-zone-gennaker transition-all">
+                <button id="tutBtnGennaker" type="button" onclick="handleTutGennakerClick()" class="w-full py-1.5 px-2.5 rounded-xl border-2 font-black text-sm transition active:scale-95 flex items-center justify-between bg-slate-800 border-fuchsia-400/50 text-white shadow cursor-pointer">
+                  <span class="flex items-center gap-2">
+                    <i id="tutGennakerIcon" class="fa-solid fa-parachute-box text-base text-fuchsia-300"></i>
+                    <span id="tutGennakerLabel">제네이커 전개</span>
                   </span>
-                  <span id="tutValGennaker" class="px-2 py-0.5 rounded text-[11px] font-mono bg-slate-950 text-slate-300 border border-slate-700">OFF</span>
+                  <span id="tutValGennaker" class="text-xs font-mono font-black px-2 py-0.5 rounded-lg bg-slate-950 text-slate-300 border border-slate-600 shrink-0">OFF</span>
                 </button>
               </div>
 
-              <!-- Control 2: Rudder Slider -->
-              <div id="tutCardRudder" class="rounded-2xl p-2.5 bg-slate-900 border-2 border-sky-500/50 space-y-1.5 transition-all">
-                <div class="flex items-center justify-between text-xs font-black">
-                  <span class="text-sky-300">🧭 러더 (방향키)</span>
-                  <span id="tutValRudder" class="font-mono text-white">0° 중앙</span>
+              <!-- [CONTROL 2] SIDE-BY-SIDE VERTICAL JIB & MAINSAIL DECK (Matches /remote) -->
+              <div class="grid grid-cols-2 gap-2">
+                <!-- [LEFT] JIB SAIL DECK -->
+                <div id="tutCardJib" class="bg-slate-900 border-2 border-sky-400/80 rounded-2xl p-2 shadow-lg flex flex-col justify-between items-center control-zone-jib transition-all">
+                  <div class="w-full flex items-center justify-between px-0.5">
+                    <span class="font-black text-xs text-sky-200 flex items-center gap-1">
+                      <i class="fa-solid fa-wind text-sky-400 text-xs"></i>
+                      <span>집세일</span>
+                    </span>
+                    <span id="tutValJib" class="font-mono text-sky-300 font-black text-lg leading-none">25°</span>
+                  </div>
+
+                  <div class="w-full flex items-stretch justify-center gap-1.5 my-1.5">
+                    <div class="flex flex-col justify-between text-[10px] text-slate-300 font-mono text-right py-0.5 shrink-0">
+                      <span class="text-sky-300 font-black leading-tight">▲ 풀림<br>70°</span>
+                      <span class="text-slate-400 font-bold">35°</span>
+                      <span class="text-slate-200 font-black leading-tight">▼ 당김<br>8°</span>
+                    </div>
+
+                    <div id="tutTrackJib" class="relative w-12 h-[116px] bg-slate-950 rounded-2xl border-2 border-sky-400/70 p-1 flex items-center justify-center cursor-pointer select-none touch-none shadow-inner overflow-hidden">
+                      <div class="absolute inset-y-1.5 w-3 bg-slate-800 rounded-full overflow-hidden">
+                        <div id="tutFillJib" class="absolute bottom-0 w-full bg-gradient-to-t from-blue-600 via-sky-500 to-cyan-300 rounded-full" style="height: 27%;"></div>
+                      </div>
+                      <div class="absolute inset-y-2 w-full flex flex-col justify-between items-center pointer-events-none opacity-40 py-1">
+                        <div class="w-4 h-0.5 bg-sky-300"></div>
+                        <div class="w-2.5 h-0.5 bg-slate-400"></div>
+                        <div class="w-4 h-0.5 bg-slate-300"></div>
+                        <div class="w-2.5 h-0.5 bg-slate-400"></div>
+                        <div class="w-4 h-0.5 bg-sky-300"></div>
+                      </div>
+                      <div id="tutThumbJib" class="absolute left-1/2 -translate-x-1/2 w-9 h-9 rounded-full bg-gradient-to-tr from-blue-600 via-sky-500 to-cyan-300 border-[3px] border-white shadow-xl shadow-sky-500/70 flex items-center justify-center pointer-events-none" style="bottom: 24px;">
+                        <i class="fa-solid fa-up-down text-white text-xs drop-shadow"></i>
+                      </div>
+                      <input id="tutSliderJib" type="range" min="8" max="70" value="25" class="sr-only">
+                    </div>
+                  </div>
+
+                  <div class="grid grid-cols-2 gap-1 w-full">
+                    <button type="button" onclick="handleTutStepBtn('jib', -4)" class="py-1.5 bg-slate-800 hover:bg-slate-700 border border-sky-500/60 rounded-xl text-sky-200 font-black text-xs transition active:scale-95 flex items-center justify-center gap-0.5 cursor-pointer">
+                      <i class="fa-solid fa-chevron-down text-[10px]"></i><span>당김</span>
+                    </button>
+                    <button type="button" onclick="handleTutStepBtn('jib', 4)" class="py-1.5 bg-slate-800 hover:bg-slate-700 border border-sky-500/60 rounded-xl text-sky-200 font-black text-xs transition active:scale-95 flex items-center justify-center gap-0.5 cursor-pointer">
+                      <i class="fa-solid fa-chevron-up text-[10px]"></i><span>풀기</span>
+                    </button>
+                  </div>
                 </div>
-                <input id="tutSliderRudder" type="range" min="-35" max="35" step="1" value="0" oninput="handleTutManualInput('rudder', this.value)" class="w-full tut-slider tut-slider-rudder cursor-pointer" />
-                <div class="flex justify-between text-[10px] font-bold text-slate-400">
-                  <span>⬅️ PORT (-35°)</span>
-                  <span>0°</span>
-                  <span>STBD (+35°) ➡️</span>
+
+                <!-- [RIGHT] MAINSAIL DECK -->
+                <div id="tutCardMain" class="bg-slate-900 border-2 border-emerald-400/80 rounded-2xl p-2 shadow-lg flex flex-col justify-between items-center control-zone-main transition-all">
+                  <div class="w-full flex items-center justify-between px-0.5">
+                    <span class="font-black text-xs text-emerald-200 flex items-center gap-1">
+                      <i class="fa-solid fa-sailboat text-emerald-400 text-xs"></i>
+                      <span>메인</span>
+                    </span>
+                    <span id="tutValMain" class="font-mono text-emerald-300 font-black text-lg leading-none">25°</span>
+                  </div>
+
+                  <div class="w-full flex items-stretch justify-center gap-1.5 my-1.5">
+                    <div class="flex flex-col justify-between text-[10px] text-slate-300 font-mono text-right py-0.5 shrink-0">
+                      <span class="text-emerald-300 font-black leading-tight">▲ 풀림<br>80°</span>
+                      <span class="text-slate-400 font-bold">40°</span>
+                      <span class="text-slate-200 font-black leading-tight">▼ 당김<br>8°</span>
+                    </div>
+
+                    <div id="tutTrackMain" class="relative w-12 h-[116px] bg-slate-950 rounded-2xl border-2 border-emerald-400/70 p-1 flex items-center justify-center cursor-pointer select-none touch-none shadow-inner overflow-hidden">
+                      <div class="absolute inset-y-1.5 w-3 bg-slate-800 rounded-full overflow-hidden">
+                        <div id="tutFillMain" class="absolute bottom-0 w-full bg-gradient-to-t from-emerald-600 via-emerald-500 to-teal-300 rounded-full" style="height: 23%;"></div>
+                      </div>
+                      <div class="absolute inset-y-2 w-full flex flex-col justify-between items-center pointer-events-none opacity-40 py-1">
+                        <div class="w-4 h-0.5 bg-emerald-300"></div>
+                        <div class="w-2.5 h-0.5 bg-slate-400"></div>
+                        <div class="w-4 h-0.5 bg-slate-300"></div>
+                        <div class="w-2.5 h-0.5 bg-slate-400"></div>
+                        <div class="w-4 h-0.5 bg-emerald-300"></div>
+                      </div>
+                      <div id="tutThumbMain" class="absolute left-1/2 -translate-x-1/2 w-9 h-9 rounded-full bg-gradient-to-tr from-emerald-600 via-emerald-500 to-teal-300 border-[3px] border-white shadow-xl shadow-emerald-500/70 flex items-center justify-center pointer-events-none" style="bottom: 20px;">
+                        <i class="fa-solid fa-up-down text-white text-xs drop-shadow"></i>
+                      </div>
+                      <input id="tutSliderMain" type="range" min="8" max="80" value="25" class="sr-only">
+                    </div>
+                  </div>
+
+                  <div class="grid grid-cols-2 gap-1 w-full">
+                    <button type="button" onclick="handleTutStepBtn('main', -4)" class="py-1.5 bg-slate-800 hover:bg-slate-700 border border-emerald-500/60 rounded-xl text-emerald-200 font-black text-xs transition active:scale-95 flex items-center justify-center gap-0.5 cursor-pointer">
+                      <i class="fa-solid fa-chevron-down text-[10px]"></i><span>당김</span>
+                    </button>
+                    <button type="button" onclick="handleTutStepBtn('main', 4)" class="py-1.5 bg-slate-800 hover:bg-slate-700 border border-emerald-500/60 rounded-xl text-emerald-200 font-black text-xs transition active:scale-95 flex items-center justify-center gap-0.5 cursor-pointer">
+                      <i class="fa-solid fa-chevron-up text-[10px]"></i><span>풀기</span>
+                    </button>
+                  </div>
                 </div>
               </div>
 
-              <!-- Control 3: Main Sail Slider -->
-              <div id="tutCardMain" class="rounded-2xl p-2.5 bg-slate-900 border-2 border-indigo-500/40 space-y-1.5 transition-all">
-                <div class="flex items-center justify-between text-xs font-black">
-                  <span class="text-indigo-300">⛵ 메인 세일 (주 돛)</span>
-                  <span id="tutValMain" class="font-mono text-white">25°</span>
+              <!-- [CONTROL 3] EMPHASIZED BOTTOM RUDDER STEERING DECK (Matches /remote) -->
+              <div id="tutCardRudder" class="bg-slate-900 border-2 border-cyan-400/85 rounded-2xl p-2 shadow-lg space-y-1.5 control-zone-rudder transition-all">
+                <div class="flex items-center justify-between px-0.5">
+                  <span class="font-black text-xs text-white flex items-center gap-1">
+                    <i class="fa-solid fa-compass-drafting text-cyan-400 text-xs"></i>
+                    <span>러더 (방향타)</span>
+                  </span>
+                  <span id="tutValRudder" class="font-mono text-cyan-300 font-black text-sm">0° 직진</span>
                 </div>
-                <input id="tutSliderMain" type="range" min="8" max="85" step="1" value="25" oninput="handleTutManualInput('main', this.value)" class="w-full tut-slider tut-slider-main cursor-pointer" />
-                <div class="flex justify-between text-[10px] font-bold text-slate-400">
-                  <span>당김 8° (풍상)</span>
-                  <span>풀어줌 85° (풍하)</span>
+
+                <div class="px-0.5">
+                  <div id="tutTrackRudder" class="relative w-full h-11 flex items-center cursor-pointer select-none touch-none">
+                    <div class="w-full h-5 rounded-full bg-gradient-to-r from-rose-600 via-slate-700 to-emerald-600 border-2 border-cyan-400/60 shadow-inner relative flex items-center justify-between px-2.5">
+                      <span class="text-[10px] font-black text-rose-100 pointer-events-none">◀ 좌현</span>
+                      <div class="w-1 h-6 bg-white rounded-full shadow-md z-10 opacity-95"></div>
+                      <span class="text-[10px] font-black text-emerald-100 pointer-events-none">우현 ▶</span>
+                    </div>
+
+                    <div id="tutThumbRudder" class="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-gradient-to-tr from-cyan-600 via-cyan-400 to-sky-200 border-[3px] border-white shadow-2xl shadow-cyan-400/80 flex items-center justify-center pointer-events-none">
+                      <i class="fa-solid fa-dharmachakra text-slate-950 text-sm"></i>
+                    </div>
+                    <input id="tutSliderRudder" type="range" min="-35" max="35" value="0" class="sr-only">
+                  </div>
+                </div>
+
+                <div class="grid grid-cols-5 gap-1 text-center">
+                  <button type="button" onclick="handleTutRudderBtn(-35)" class="py-1.5 bg-rose-950/85 border border-rose-500/85 hover:bg-rose-900 rounded-xl text-rose-200 font-black text-[11px] active:scale-95 transition cursor-pointer">◀ 끝</button>
+                  <button type="button" onclick="handleTutRudderBtn(-5, true)" class="py-1.5 bg-slate-800 hover:bg-slate-700 border border-slate-600 rounded-xl text-cyan-200 font-black text-[11px] active:scale-95 transition cursor-pointer">◀ 5°</button>
+                  <button type="button" onclick="handleTutRudderBtn(0)" class="py-1.5 bg-cyan-950 border border-cyan-400 hover:bg-cyan-900 rounded-xl text-cyan-200 font-black text-[11px] active:scale-95 transition cursor-pointer">0°</button>
+                  <button type="button" onclick="handleTutRudderBtn(5, true)" class="py-1.5 bg-slate-800 hover:bg-slate-700 border border-slate-600 rounded-xl text-cyan-200 font-black text-[11px] active:scale-95 transition cursor-pointer">5° ▶</button>
+                  <button type="button" onclick="handleTutRudderBtn(35)" class="py-1.5 bg-emerald-950/85 border border-emerald-500/85 hover:bg-emerald-900 rounded-xl text-emerald-200 font-black text-[11px] active:scale-95 transition cursor-pointer">끝 ▶</button>
                 </div>
               </div>
 
-              <!-- Control 4: Jib Sail Slider -->
-              <div id="tutCardJib" class="rounded-2xl p-2.5 bg-slate-900 border-2 border-emerald-500/40 space-y-1.5 transition-all">
-                <div class="flex items-center justify-between text-xs font-black">
-                  <span class="text-emerald-300">🔺 집 세일 (앞 돛)</span>
-                  <span id="tutValJib" class="font-mono text-white">22°</span>
-                </div>
-                <input id="tutSliderJib" type="range" min="6" max="75" step="1" value="22" oninput="handleTutManualInput('jib', this.value)" class="w-full tut-slider tut-slider-jib cursor-pointer" />
-                <div class="flex justify-between text-[10px] font-bold text-slate-400">
-                  <span>당김 6° (풍상)</span>
-                  <span>풀어줌 75° (풍하)</span>
-                </div>
-              </div>
-
-              <!-- Animated Finger Overlay (Demo Mode) -->
+              <!-- Animated Finger Overlay (Tracks Real Circular Thumb Knobs) -->
               <div id="tutFingerCursor" class="tut-finger-cursor pointer-events-none hidden">
                 <div class="tut-finger-ripple"></div>
                 <div class="text-2xl drop-shadow-[0_4px_10px_rgba(0,0,0,0.9)]">👆</div>
               </div>
             </div>
-            <p class="text-[11px] text-slate-400 text-center mt-1.5">💡 슬라이더나 버튼을 직접 조작하면 즉시 수동 체험 모드로 전환됩니다.</p>
+            <p class="text-[11px] text-slate-400 text-center mt-1.5">💡 실제 스마트폰과 동일한 리모콘입니다. 슬라이더나 버튼을 직접 조작해 요트 반응을 체험해보세요!</p>
           </div>
 
           <!-- Right Column: Interactive Yacht Graphics + Step Explanation -->

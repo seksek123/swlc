@@ -293,7 +293,19 @@
       border: none !important;
     }
 
-    /* Interactive How-To-Play Tutorial Styles */
+    /* Interactive How-To-Play Tutorial Styles & Remote Control Zone Glows */
+    .control-zone-gennaker {
+      box-shadow: 0 0 20px rgba(217, 70, 239, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    }
+    .control-zone-jib {
+      box-shadow: 0 0 22px rgba(56, 189, 248, 0.16), inset 0 1px 0 rgba(56, 189, 248, 0.14);
+    }
+    .control-zone-main {
+      box-shadow: 0 0 22px rgba(16, 185, 129, 0.16), inset 0 1px 0 rgba(16, 185, 129, 0.14);
+    }
+    .control-zone-rudder {
+      box-shadow: 0 0 24px rgba(34, 211, 238, 0.18), inset 0 1px 0 rgba(34, 211, 238, 0.16);
+    }
     .tut-finger-cursor {
       position: absolute;
       z-index: 40;
