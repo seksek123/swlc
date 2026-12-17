@@ -392,6 +392,12 @@ function connect() {
         triggerGameStartGunCelebration();
       } else if (msg.type === 'GAME_FINISH_EVENT' && msg.data) {
         showGameFinishBanner(msg.data);
+      } else if (msg.type === 'GAME_ALL_FINISHED' && msg.data) {
+        if (msg.data.briefing) latestRaceBriefing = msg.data.briefing;
+        if (typeof openCoachBriefingModal === 'function' && !briefingModalAutoOpened) {
+          briefingModalAutoOpened = true;
+          setTimeout(() => openCoachBriefingModal(), 1800);
+        }
       } else if (msg.type === 'GAME_PENALTY_ALERT' && msg.data) {
         showGamePenaltyAlert(msg.data);
       } else if (msg.type === 'TRAIL_MODE_UPDATE' && msg.data && msg.data.isFullTrailMode !== undefined) {

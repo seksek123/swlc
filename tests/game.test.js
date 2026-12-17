@@ -22,6 +22,12 @@ const { getDistanceMeters, getBearing } = require('../src/engine/lineCrossing');
 const { CourseContext } = require('../src/engine/courseContext');
 const GameEngine = require('../src/engine/gameEngine');
 const hanShoreNode = require('../src/engine/hanRiverShore');
+const {
+  checkBoatMarkVisualCollision,
+  checkBoatBoatVisualCollision,
+  adjudicateBoatCollision
+} = require('../src/engine/worldSailingRules');
+const { generateRaceBriefing } = require('../src/engine/coachBriefing');
 const { bumpVersion } = require('../scripts/bump_version');
 
 const ROOT_DIR = path.resolve(__dirname, '..');
@@ -198,6 +204,13 @@ async function testLiveGameServer() {
     const trailRes = await httpRequest(port, 'POST', '/api/game/trail-mode', { isFullTrailMode: false });
     assert.strictEqual(trailRes.status, 200);
     assert.strictEqual(trailRes.json.isFullTrailMode, false);
+
+    // 4b. Post-race/live Coach Briefing endpoint
+    const briefRes = await httpRequest(port, 'GET', '/api/game/briefing');
+    assert.strictEqual(briefRes.status, 200, 'GET /api/game/briefing must return HTTP 200');
+    assert.strictEqual(briefRes.json.success, true);
+    assert.ok(briefRes.json.briefing && Array.isArray(briefRes.json.briefing.boats), 'Briefing must include boats array');
+    assert.ok(briefRes.json.briefing.boats.some(b => b.playerId === 'p-live'));
 
     // Direct /remote HTTP 200 without 301 redirect & /api/tunnel LAN fallback info
     const directRemote = await httpRequest(port, 'GET', '/remote');
@@ -398,6 +411,222 @@ function testCoursesAndHangangBus() {
   console.log('✓ L1 (7-leg) & L2 (10-leg) courses + Hangang Bus 17.6kts & 85m wake-push verified');
 }
 
+function testWorldSailingVisualCollisions() {
+  const ctx = new CourseContext();
+  const mark1 = ctx.marks.mark1;
+
+  // 1. Visual boat-to-mark collision vs. safe 25m rounding miss
+  const bowHitPos = movePointMeters(mark1.lat, mark1.lon, 180, 28.0); // mark is 28m north of boat center; bow points north (0°)
+  const bowHitCol = checkBoatMarkVisualCollision({ lat: bowHitPos.lat, lon: bowHitPos.lon, heading: 0 }, 'mark1', mark1);
+  assert.strictEqual(bowHitCol.collided, true, 'Bow graphic extending forward must trigger visual mark collision at 28m');
+
+  const beamHitPos = movePointMeters(mark1.lat, mark1.lon, 90, 16.0); // mark 16m west of beam (< 11.5 + 8.5 = 20m)
+  const beamHitCol = checkBoatMarkVisualCollision({ lat: beamHitPos.lat, lon: beamHitPos.lon, heading: 0 }, 'mark1', mark1);
+  assert.strictEqual(beamHitCol.collided, true, 'Beam contact at 16m must trigger visual mark collision');
+
+  const beamSafePos = movePointMeters(mark1.lat, mark1.lon, 90, 25.0); // 25m abeam > 20m visual threshold
+  const beamSafeCol = checkBoatMarkVisualCollision({ lat: beamSafePos.lat, lon: beamSafePos.lon, heading: 0 }, 'mark1', mark1);
+  assert.strictEqual(beamSafeCol.collided, false, 'Standard 25m beam rounding must clear visual mark collision cleanly');
+
+  // 2. Boat-to-boat visual collision + RRS Part 2 rules (wind from 0° North)
+  const twdDeg = 0;
+  const baseLat = 37.5610;
+  const baseLon = 126.8815;
+
+  // Rule 10: Opposite Tacks -> Port (hdg 45°) gives way to Starboard (hdg 315°)
+  const stbdBoat = { id: 'S', name: 'StarboardBoat', lat: baseLat, lon: baseLon, heading: 315, leg: 2 };
+  const portPos = movePointMeters(baseLat, baseLon, 90, 12);
+  const portBoat = { id: 'P', name: 'PortBoat', lat: portPos.lat, lon: portPos.lon, heading: 45, leg: 2 };
+  assert.strictEqual(checkBoatBoatVisualCollision(stbdBoat, portBoat).collided, true);
+  const r10 = adjudicateBoatCollision(stbdBoat, portBoat, { twdDeg, marks: ctx.marks, now: 10000 });
+  assert.strictEqual(r10.ruleCode, 'RRS-10');
+  assert.strictEqual(r10.penalizedBoat.id, 'P');
+  assert.strictEqual(r10.penaltyTargetDeg, 720);
+
+  // Rule 11: Same Tack Overlapped -> Windward gives way to Leeward (both Starboard hdg 270°, wind 0° -> north is windward)
+  const leeBoat = { id: 'L', name: 'LeewardBoat', lat: baseLat, lon: baseLon, heading: 270, leg: 2 };
+  const windPos = movePointMeters(baseLat, baseLon, 0, 14);
+  const windBoat = { id: 'W', name: 'WindwardBoat', lat: windPos.lat, lon: windPos.lon, heading: 270, leg: 2 };
+  const r11 = adjudicateBoatCollision(leeBoat, windBoat, { twdDeg, marks: ctx.marks, now: 10000 });
+  assert.strictEqual(r11.ruleCode, 'RRS-11');
+  assert.strictEqual(r11.penalizedBoat.id, 'W');
+
+  // Rule 12: Same Tack Not Overlapped -> Clear Astern gives way to Clear Ahead (both hdg 0°, 48m gap -> segment distance ~8m <= 23m)
+  const aheadPos = movePointMeters(baseLat, baseLon, 0, 48);
+  const aheadBoat = { id: 'A', name: 'AheadBoat', lat: aheadPos.lat, lon: aheadPos.lon, heading: 0, leg: 2 };
+  const asternBoat = { id: 'B', name: 'AsternBoat', lat: baseLat, lon: baseLon, heading: 0, leg: 2 };
+  assert.strictEqual(checkBoatBoatVisualCollision(aheadBoat, asternBoat).collided, true);
+  const r12 = adjudicateBoatCollision(aheadBoat, asternBoat, { twdDeg, marks: ctx.marks, now: 10000 });
+  assert.strictEqual(r12.ruleCode, 'RRS-12');
+  assert.strictEqual(r12.penalizedBoat.id, 'B');
+
+  // Rule 13: While Tacking -> boat within TACKING_GRACE_MS penalized
+  const now = 50000;
+  const tackingBoat = { id: 'T', name: 'TackingBoat', lat: baseLat, lon: baseLon, heading: 350, leg: 2, lastTackChangeTime: now - 500 };
+  const steadyPos = movePointMeters(baseLat, baseLon, 90, 12);
+  const steadyBoat = { id: 'Q', name: 'SteadyBoat', lat: steadyPos.lat, lon: steadyPos.lon, heading: 315, leg: 2, lastTackChangeTime: 0 };
+  const r13 = adjudicateBoatCollision(tackingBoat, steadyBoat, { twdDeg, marks: ctx.marks, now });
+  assert.strictEqual(r13.ruleCode, 'RRS-13');
+  assert.strictEqual(r13.penalizedBoat.id, 'T');
+
+  // Rule 18: Mark-Room inside 110m zone -> outside boat penalized
+  const insidePos = movePointMeters(mark1.lat, mark1.lon, 90, 35);
+  const outsidePos = movePointMeters(mark1.lat, mark1.lon, 90, 52);
+  const insideBoat = { id: 'IN', name: 'InsideBoat', lat: insidePos.lat, lon: insidePos.lon, heading: 0, leg: 2 };
+  const outsideBoat = { id: 'OUT', name: 'OutsideBoat', lat: outsidePos.lat, lon: outsidePos.lon, heading: 0, leg: 2 };
+  const r18 = adjudicateBoatCollision(insideBoat, outsideBoat, {
+    twdDeg,
+    marks: ctx.marks,
+    now,
+    courseLegs: [{ leg: 2, markKey: 'mark1' }]
+  });
+  assert.strictEqual(r18.ruleCode, 'RRS-18');
+  assert.strictEqual(r18.penalizedBoat.id, 'OUT');
+
+  // 3. Live GameEngine boat-to-boat collision, separation, 720° penalty & turn clearance
+  const ge = new GameEngine(ctx, () => {});
+  try {
+    ge.setGameMode(true);
+    const pStbd = ge.joinPlayer('col-s', 'StbdRacer');
+    const pPort = ge.joinPlayer('col-p', 'PortRacer');
+    ge.status = 'RACING';
+    ge.startTime = Date.now() - 5000;
+    const twd = ge.getCalculatedWindDirection();
+
+    // Starboard boat heading TWD - 45°, Port boat heading TWD + 45° at 5m separation
+    pStbd.status = 'RACING';
+    pPort.status = 'RACING';
+    pStbd.lat = 37.5612;
+    pStbd.lon = 126.8810;
+    pStbd.heading = Math.round((twd - 45 + 360) % 360);
+    pStbd.headingFloat = pStbd.heading;
+    pStbd.tack = 'STARBOARD';
+    pStbd.speedKnots = 8.0;
+
+    const nearPortPos = movePointMeters(pStbd.lat, pStbd.lon, 90, 5.0);
+    pPort.lat = nearPortPos.lat;
+    pPort.lon = nearPortPos.lon;
+    pPort.heading = Math.round((twd + 45) % 360);
+    pPort.headingFloat = pPort.heading;
+    pPort.tack = 'PORT';
+    pPort.speedKnots = 8.0;
+
+    ge.updatePhysics(0.05);
+
+    const sepDist = getDistanceMeters(pStbd.lat, pStbd.lon, pPort.lat, pPort.lon);
+    assert.ok(sepDist > 15.0, `Colliding boats must be physically separated (>15m), got ${sepDist.toFixed(1)}m`);
+    assert.strictEqual(pPort.isPenalized, true, 'Port boat must be penalized under RRS-10');
+    assert.strictEqual(pPort.penaltyTargetDeg, 720, 'Boat-to-boat collision must assign 720° penalty');
+    assert.strictEqual(pStbd.isPenalized, false, 'Starboard right-of-way boat must remain clean');
+    assert.ok(pPort.incidentLog.some(i => i.ruleCode === 'RRS-10'), 'Port boat incidentLog must record RRS-10');
+
+    // Verify 360° turn does NOT clear 720°, whereas 720° turn DOES clear it
+    pPort.penaltySignedDeg = 370;
+    pPort.penaltyRotatedDeg = 370;
+    pPort.rudderAngle = 35;
+    // Move boats far apart so no new collision occurs during spin check
+    const farPos = movePointMeters(pStbd.lat, pStbd.lon, 180, 300);
+    pPort.lat = farPos.lat;
+    pPort.lon = farPos.lon;
+    ge.updatePhysics(0.05);
+    assert.strictEqual(pPort.isPenalized, true, '370° rotation must NOT clear a 720° collision penalty');
+
+    pPort.penaltySignedDeg = 725;
+    pPort.penaltyRotatedDeg = 725;
+    ge.updatePhysics(0.05);
+    assert.strictEqual(pPort.isPenalized, false, 'Completing >=720° rotation must clear the 720° penalty');
+    assert.strictEqual(pPort.penaltyTargetDeg, 360, 'Cleared boat penaltyTargetDeg must reset to 360°');
+  } finally {
+    ge.destroy();
+  }
+
+  console.log('✓ Visual hull/mark collisions & World Sailing RRS (10/11/12/13/18/31 + 720°) verified');
+}
+
+function testCoachBriefingEngine() {
+  const ctx = new CourseContext();
+  const ge = new GameEngine(ctx, () => {});
+  try {
+    ge.setGameMode(true);
+    const cleanWinner = ge.joinPlayer('b-win', 'AceSkipper');
+    const fouledBoat = ge.joinPlayer('b-foul', 'RookieSkipper');
+    ge.status = 'FINISHED';
+    ge.startTime = Date.now() - 120000;
+
+    cleanWinner.status = 'FINISHED';
+    cleanWinner.finishRank = 1;
+    cleanWinner.elapsedSeconds = '115.2';
+    cleanWinner.stats = {
+      ...ge._createEmptyPlayerStats(),
+      racingTicks: 1000,
+      totalSpeedSum: 11200,
+      maxSpeedKnots: 18.6,
+      totalDistanceM: 1850,
+      optimalTrimTicks: 780,
+      upwindTicks: 400,
+      upwindVmgSum: 2400,
+      downwindTicks: 450,
+      downwindVmgSum: 5400,
+      gennakerDownwindTicks: 380,
+      startCrossDelaySec: 1.8,
+      tackCount: 6,
+      gybeCount: 2
+    };
+
+    fouledBoat.status = 'FINISHED';
+    fouledBoat.finishRank = 2;
+    fouledBoat.elapsedSeconds = '158.4';
+    fouledBoat.incidentLog = [
+      { timeSec: 22.4, ruleCode: 'RRS-10', category: 'BOAT_COLLISION', title: 'RRS 제10조 포트-스타보드 피항 의무 위반', detail: '반대 택 교차 중 포트 측에서 스타보드 정과 충돌', penaltyType: '720° 2회전 페널티' },
+      { timeSec: 74.0, ruleCode: 'RRS-31', category: 'MARK_TOUCH', title: 'RRS 제31조 마크 터치 (Mark 1)', detail: 'Mark 1 접촉', penaltyType: '360° 1회전 페널티' }
+    ];
+    fouledBoat.stats = {
+      ...ge._createEmptyPlayerStats(),
+      racingTicks: 1000,
+      totalSpeedSum: 8100,
+      maxSpeedKnots: 14.2,
+      totalDistanceM: 2120,
+      optimalTrimTicks: 410,
+      luffingTicks: 310,
+      noGoTimeTotalSec: 7.5,
+      noGoEntries: 3,
+      heavyRudderTicks: 240,
+      upwindTicks: 450,
+      upwindVmgSum: 1950,
+      downwindTicks: 400,
+      downwindVmgSum: 3600,
+      gennakerDownwindTicks: 100,
+      gennakerUpwindMistakeTicks: 80,
+      startCrossDelaySec: 8.2,
+      tackCount: 16,
+      gybeCount: 3
+    };
+
+    const raceBriefing = generateRaceBriefing(ge);
+    assert.strictEqual(raceBriefing.totalPlayers, 2);
+    assert.strictEqual(raceBriefing.finishedCount, 2);
+    assert.strictEqual(raceBriefing.fleetPenaltyTotals.total, 2);
+    assert.strictEqual(raceBriefing.fleetPenaltyTotals.rrsCollisions, 1);
+    assert.strictEqual(raceBriefing.fleetPenaltyTotals.markTouches, 1);
+
+    const winReport = raceBriefing.boats.find(b => b.playerId === 'b-win');
+    const foulReport = raceBriefing.boats.find(b => b.playerId === 'b-foul');
+    assert.ok(winReport && foulReport);
+    assert.ok(winReport.gradeScore > foulReport.gradeScore, 'Clean winner must outscore heavily fouled boat');
+    assert.strictEqual(winReport.penalties.length, 0);
+    assert.strictEqual(foulReport.penalties.length, 2);
+    assert.ok(foulReport.penalties.some(p => p.ruleCode === 'RRS-10'));
+    assert.ok(foulReport.penalties.some(p => p.ruleCode === 'RRS-31'));
+    assert.ok(winReport.strengths.length >= 2 && winReport.regrets.length >= 1 && winReport.improvements.length >= 3);
+    assert.ok(foulReport.strengths.length >= 2 && foulReport.regrets.length >= 3 && foulReport.improvements.length >= 3);
+    assert.ok(winReport.coachClosingNote.includes('총평') && foulReport.coachClosingNote.includes('총평'));
+  } finally {
+    ge.destroy();
+  }
+
+  console.log('✓ Olympic Head Coach post-race per-boat briefing engine verified');
+}
+
 function testDashboardAndRemoteHygiene() {
   const dashHtml = fs.readFileSync(path.join(ROOT_DIR, 'public/dashboard/index.html'), 'utf8');
   const dashCss = fs.readFileSync(path.join(ROOT_DIR, 'public/dashboard/css/dashboard.css'), 'utf8');
@@ -463,6 +692,16 @@ function testDashboardAndRemoteHygiene() {
   const twCss = fs.readFileSync(path.join(ROOT_DIR, 'public/vendor/tailwind/tailwind.min.css'), 'utf8');
   assert.ok(twCss.includes('172px') && twCss.includes('144px'), 'Compiled Tailwind CSS must contain updated QR frame sizing utilities');
 
+  assert.ok(
+    dashHtml.includes('id="coachBriefingModal"') &&
+    dashHtml.includes('id="btnCoachBriefing"') &&
+    combinedJs.includes('openCoachBriefingModal') &&
+    combinedJs.includes('closeCoachBriefingModal') &&
+    combinedJs.includes('selectBriefingBoat') &&
+    combinedJs.includes('penaltyTargetDeg'),
+    'Dashboard must expose Coach Briefing modal, boat selector tabs, and 360°/720° penalty display'
+  );
+
   for (const m of dashHtml.matchAll(/\bon(?:click|change|input|submit)=["']([^"']+)["']/gi)) {
     for (const c of m[1].matchAll(/(?<!\.)\b([a-zA-Z_$][a-zA-Z0-9_$]*)\s*\(/g)) {
       const fn = c[1];
@@ -476,7 +715,13 @@ function testDashboardAndRemoteHygiene() {
   assert.ok(scMatch);
   new Function(scMatch[1]);
   assert.ok(!remoteHtml.includes('h-[120px]') && remoteHtml.includes('ResizeObserver') && remoteHtml.includes('overflow-y-auto'));
-  assert.ok(remoteHtml.includes('lastSentControlKey') && remoteHtml.includes('player.twaDeg'));
+  assert.ok(
+    remoteHtml.includes('lastSentControlKey') &&
+    remoteHtml.includes('player.twaDeg') &&
+    remoteHtml.includes('finishCoachBriefingContainer') &&
+    remoteHtml.includes('penaltyTargetDeg'),
+    'Remote must show 360/720° penalty progress and post-race coach briefing'
+  );
 
   // 5. Versioning checks
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'package.json'), 'utf8'));
@@ -495,6 +740,8 @@ async function run() {
   testCourseContextAndShore();
   testGameEngineUnits();
   testCoursesAndHangangBus();
+  testWorldSailingVisualCollisions();
+  testCoachBriefingEngine();
   await testLiveGameServer();
   testDashboardAndRemoteHygiene();
   console.log('\n>>> ALL YACHT_RACE_GAME VERIFICATION TESTS PASSED (100%)! <<<\n');

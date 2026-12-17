@@ -9,6 +9,19 @@ let hangangBusDangerZones = {};
 let isFullTrailMode = true;
 const gamePlayerTrailCache = new Map();
 const gameBusTrailCache = new Map();
+let latestRaceBriefing = null;
+let currentBriefingPlayerId = null;
+let briefingModalAutoOpened = false;
+
+function escapeHtml(str) {
+  if (str === null || str === undefined) return '';
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
 
 let lastRenderedTimerText = '';
 let lastRenderedTimerLabel = '';
@@ -294,9 +307,10 @@ function getGameBoatMarkerHtml(p) {
     labelText = `${p.name}-⚠️OCS(${speedStr})`;
     borderColor = '#ef4444';
   } else if (p.isPenalized) {
-    const degRemaining = Math.max(0, Math.round(360 - (p.penaltyRotatedDeg || 0)));
-    badgeHtml = `<div class="absolute -top-12 left-1/2 -translate-x-1/2 px-2.5 py-1 rounded-xl bg-gradient-to-r from-amber-600/35 via-orange-600/35 to-red-600/35 border-2 border-amber-300/70 text-[11px] font-black text-white whitespace-nowrap shadow-2xl backdrop-blur-[2px] overlay-text-shadow flex items-center space-x-1.5 z-50 animate-pulse pointer-events-none"><span class="text-xs">⚠️</span><span>360° 벌칙 회항 (${degRemaining}° 남음)</span></div>`;
-    labelText = `${p.name}-⚠️360°(${degRemaining}°)-${speedStr}`;
+    const targetDeg = p.penaltyTargetDeg || 360;
+    const degRemaining = Math.max(0, Math.round(targetDeg - (p.penaltyRotatedDeg || 0)));
+    badgeHtml = `<div class="absolute -top-12 left-1/2 -translate-x-1/2 px-2.5 py-1 rounded-xl bg-gradient-to-r from-amber-600/35 via-orange-600/35 to-red-600/35 border-2 border-amber-300/70 text-[11px] font-black text-white whitespace-nowrap shadow-2xl backdrop-blur-[2px] overlay-text-shadow flex items-center space-x-1.5 z-50 animate-pulse pointer-events-none"><span class="text-xs">⚠️</span><span>${targetDeg}° 벌칙 회항 (${degRemaining}° 남음)</span></div>`;
+    labelText = `${p.name}-⚠️${targetDeg}°(${degRemaining}°)-${speedStr}`;
     borderColor = '#f59e0b';
   } else if (p.isDraggedByBus) {
     const remSec = (p.draggedRemainingSec !== undefined ? p.draggedRemainingSec : 5.0).toFixed(1);
@@ -473,7 +487,7 @@ function renderGamePlayers(players) {
   players.forEach(p => {
     let marker = gamePlayerMarkers[p.id];
     const newHtml = getGameBoatMarkerHtml(p);
-    const stateKey = `${p.heading}_${p.rudderAngle}_${p.mainSheetAngle}_${p.jibSheetAngle}_${p.isGennakerHoisted}_${(p.speedKnots || 0).toFixed(1)}_${p.isOcs}_${p.isPenalized}_${p.penaltyRotatedDeg}_${p.finishRank}_${p.inNoGo}_${Math.floor(p.noGoTimeSec || 0)}_${p.pointOfSail}_${p.isDraggedByBus}_${Math.floor((p.draggedRemainingSec || 0) * 10)}`;
+    const stateKey = `${p.heading}_${p.rudderAngle}_${p.mainSheetAngle}_${p.jibSheetAngle}_${p.isGennakerHoisted}_${(p.speedKnots || 0).toFixed(1)}_${p.isOcs}_${p.isPenalized}_${p.penaltyTargetDeg || 360}_${p.penaltyRotatedDeg}_${p.finishRank}_${p.inNoGo}_${Math.floor(p.noGoTimeSec || 0)}_${p.pointOfSail}_${p.isDraggedByBus}_${Math.floor((p.draggedRemainingSec || 0) * 10)}`;
 
     if (!marker) {
       marker = L.marker([p.lat, p.lon], {
@@ -624,7 +638,8 @@ function renderGameLeaderboard(players) {
     } else if (p.isOcs) {
       statusBadge = `<span class="px-1.5 py-0.2 rounded text-[10px] font-black bg-red-950/40 text-red-300 border border-red-500/70 animate-pulse">OCS</span>`;
     } else if (p.isPenalized) {
-      statusBadge = `<span class="px-1.5 py-0.2 rounded text-[10px] font-black bg-amber-950/40 text-amber-300 border border-amber-500/70 animate-pulse">360° (${p.penaltyRotatedDeg || 0}°)</span>`;
+      const targetDeg = p.penaltyTargetDeg || 360;
+      statusBadge = `<span class="px-1.5 py-0.2 rounded text-[10px] font-black bg-amber-950/40 text-amber-300 border border-amber-500/70 animate-pulse">${targetDeg}° (${p.penaltyRotatedDeg || 0}°)</span>`;
     } else {
       const posText = p.pointOfSail ? `<span class="text-[9px] font-black px-1 py-0.5 rounded bg-slate-800/40 text-amber-300 border border-slate-600/60 mr-1">${p.pointOfSail}</span>` : '';
       statusBadge = `<div class="flex items-center justify-end">${posText}<span class="text-[10px] text-cyan-300 font-bold">${p.legName || '대기'}</span></div>`;
@@ -669,14 +684,200 @@ function inspectGamePlayer(playerId) {
   else if (p.isDraggedByBus) stText = '🚌 한강버스 항주파 흡입 중';
   else if (p.isGatePenalized) stText = '⚠️ Gate 통과 반칙 (외곽 회항 필요)';
   else if (p.isOcs) stText = '⚠️ OCS 반칙 (출발선 후방 복귀 필요)';
-  else if (p.isPenalized) stText = `⚠️ 360° 벌칙 회항 (${p.penaltyRotatedDeg || 0}° / 360°)`;
+  else if (p.isPenalized) {
+    const targetDeg = p.penaltyTargetDeg || 360;
+    stText = `⚠️ ${targetDeg}° 벌칙 회항 (${p.penaltyRotatedDeg || 0}° / ${targetDeg}°)`;
+  }
   else if (p.status === 'RACING') stText = `레이싱 중 (${p.legName || 'Leg ' + p.leg}) [${p.rank}위]`;
 
   document.getElementById('inspectorScore').textContent = stText;
+  const briefBtn = document.getElementById('inspectorBriefingBtn');
+  if (briefBtn) {
+    const canShowBriefing = (p.status === 'FINISHED') || (gameEngineState && (gameEngineState.status === 'FINISHED' || gameEngineState.status === 'STOPPED' || gameEngineState.hasBriefing));
+    briefBtn.classList.toggle('hidden', !canShowBriefing);
+    briefBtn.onclick = () => openCoachBriefingModal(p.id);
+  }
   card.classList.remove('hidden');
 }
 
 function closeInspector() {
   const card = document.getElementById('inspectorCard');
   if (card) card.classList.add('hidden');
+}
+
+async function openCoachBriefingModal(preferredPlayerId = null) {
+  const modal = document.getElementById('coachBriefingModal');
+  if (!modal) return;
+  modal.classList.remove('hidden');
+
+  if (!latestRaceBriefing) {
+    try {
+      const res = await fetch('/api/game/briefing');
+      const data = await res.json();
+      if (data && data.briefing) latestRaceBriefing = data.briefing;
+    } catch (_) {}
+  } else {
+    fetch('/api/game/briefing')
+      .then(r => r.json())
+      .then(data => {
+        if (data && data.briefing) {
+          latestRaceBriefing = data.briefing;
+          renderCoachBriefingModal(latestRaceBriefing, preferredPlayerId || currentBriefingPlayerId);
+        }
+      })
+      .catch(() => {});
+  }
+
+  renderCoachBriefingModal(latestRaceBriefing, preferredPlayerId);
+}
+
+function closeCoachBriefingModal() {
+  const modal = document.getElementById('coachBriefingModal');
+  if (modal) modal.classList.add('hidden');
+}
+
+function selectBriefingBoat(playerId) {
+  currentBriefingPlayerId = playerId;
+  if (latestRaceBriefing) renderCoachBriefingModal(latestRaceBriefing, playerId);
+}
+
+function getGradeBadgeStyle(grade) {
+  if (grade === 'S' || grade === 'A+') return 'from-amber-400 to-yellow-500 text-slate-950 border-amber-200';
+  if (grade === 'A' || grade === 'B+') return 'from-emerald-400 to-cyan-500 text-slate-950 border-emerald-200';
+  if (grade === 'B' || grade === 'C+') return 'from-sky-500 to-indigo-500 text-white border-sky-300';
+  return 'from-rose-600 to-orange-600 text-white border-rose-300';
+}
+
+function renderCoachBriefingModal(briefing, preferredPlayerId = null) {
+  const metaEl = document.getElementById('briefingRaceMeta');
+  const tabsEl = document.getElementById('briefingBoatTabs');
+  const bodyEl = document.getElementById('briefingBoatContent');
+  if (!tabsEl || !bodyEl) return;
+
+  if (!briefing || !Array.isArray(briefing.boats) || briefing.boats.length === 0) {
+    if (metaEl) metaEl.textContent = '아직 참가한 선박이 없습니다.';
+    tabsEl.innerHTML = '';
+    bodyEl.innerHTML = '<div class="text-center text-sm text-slate-400 py-12">경기에 참가한 선박이 생기면 수석 지도자 브리핑을 확인할 수 있습니다.</div>';
+    return;
+  }
+
+  if (metaEl) metaEl.textContent = briefing.fleetSummary || `${briefing.courseName} · 총 ${briefing.totalPlayers}척`;
+
+  const selected = briefing.boats.find(b => b.playerId === (preferredPlayerId || currentBriefingPlayerId)) || briefing.boats[0];
+  currentBriefingPlayerId = selected.playerId;
+
+  tabsEl.innerHTML = briefing.boats.map(b => {
+    const active = b.playerId === selected.playerId;
+    const rankLabel = b.finishRank ? `#${b.finishRank}` : (b.status === 'FINISHED' ? '완주' : `진행 #${b.liveRank}`);
+    const cls = active
+      ? 'bg-cyan-600/35 border-cyan-400 text-white shadow-lg'
+      : 'bg-slate-800/70 hover:bg-slate-800 border-slate-700 text-slate-300';
+    return `
+      <button onclick="selectBriefingBoat('${escapeHtml(b.playerId)}')" class="px-3 py-1.5 rounded-xl border text-xs font-bold transition flex items-center space-x-2 whitespace-nowrap flex-shrink-0 ${cls}">
+        <span class="w-2.5 h-2.5 rounded-full flex-shrink-0" style="background-color:${escapeHtml(b.color)}"></span>
+        <span>${escapeHtml(b.name)}</span>
+        <span class="text-[10px] font-mono text-amber-300">${rankLabel}</span>
+        <span class="px-1.5 py-0.2 rounded bg-slate-950/70 text-[10px] font-black text-cyan-300">${escapeHtml(b.overallGrade)}</span>
+      </button>
+    `;
+  }).join('');
+
+  const m = selected.metrics || {};
+  const gradeCls = getGradeBadgeStyle(selected.overallGrade);
+  const rankDisplay = selected.finishRank
+    ? `🏆 ${selected.finishRank}위 완주 (${formatGameRaceTime(selected.elapsedSeconds)})`
+    : `현재 ${selected.liveRank}위 (미완주)`;
+
+  const penaltiesHtml = (selected.penalties && selected.penalties.length > 0)
+    ? selected.penalties.map(p => `
+        <div class="p-2.5 rounded-xl bg-rose-950/35 border border-rose-500/40 text-xs space-y-1">
+          <div class="flex items-center justify-between gap-2">
+            <span class="font-black text-rose-200">[${escapeHtml(p.ruleCode)}] ${escapeHtml(p.title)}</span>
+            <span class="font-mono text-[11px] text-amber-300 shrink-0">${escapeHtml(p.timeLabel)} · ${escapeHtml(p.impact)}</span>
+          </div>
+          <p class="text-slate-200 leading-relaxed">${escapeHtml(p.detail)}</p>
+        </div>
+      `).join('')
+    : '<div class="p-3 rounded-xl bg-emerald-950/30 border border-emerald-500/40 text-xs font-bold text-emerald-200">✓ 경기 중 발생한 RRS 반칙이나 항로 페널티가 없는 모범적 클린 세일링입니다.</div>';
+
+  const renderBulletList = (items, dotColor) => (items || []).map(txt => `
+    <li class="flex items-start space-x-2 text-xs md:text-sm text-slate-200 leading-relaxed">
+      <span class="mt-1.5 w-1.5 h-1.5 rounded-full flex-shrink-0 ${dotColor}"></span>
+      <span>${escapeHtml(txt)}</span>
+    </li>
+  `).join('');
+
+  bodyEl.innerHTML = `
+    <div class="p-4 rounded-2xl bg-slate-950/80 border border-slate-700/70 flex flex-col md:flex-row md:items-center justify-between gap-3">
+      <div class="flex items-center space-x-3.5 min-w-0">
+        <div class="w-14 h-14 rounded-2xl bg-gradient-to-br ${gradeCls} border-2 flex flex-col items-center justify-center shadow-xl flex-shrink-0">
+          <span class="text-2xl font-black leading-none">${escapeHtml(selected.overallGrade)}</span>
+          <span class="text-[10px] font-mono font-black opacity-80">${selected.gradeScore}pt</span>
+        </div>
+        <div class="min-w-0">
+          <div class="flex items-center flex-wrap gap-2">
+            <span class="w-3 h-3 rounded-full" style="background-color:${escapeHtml(selected.color)}"></span>
+            <span class="text-lg font-black text-white">${escapeHtml(selected.name)}</span>
+            <span class="text-xs font-mono text-slate-400">(${escapeHtml(selected.sailNo)})</span>
+            <span class="px-2 py-0.5 rounded-md bg-slate-800 border border-slate-600 text-xs font-bold text-amber-300">${rankDisplay}</span>
+          </div>
+          <p class="text-xs md:text-sm text-cyan-200 font-semibold mt-1">${escapeHtml(selected.coachHeadline)}</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 text-center">
+      <div class="p-2.5 rounded-xl bg-slate-950/70 border border-slate-800">
+        <div class="text-[11px] text-slate-400 font-bold">평균 / 최고 속력</div>
+        <div class="text-sm font-black font-mono text-cyan-300 mt-0.5">${m.avgSpeedKnots || 0} / ${m.maxSpeedKnots || 0}k</div>
+      </div>
+      <div class="p-2.5 rounded-xl bg-slate-950/70 border border-slate-800">
+        <div class="text-[11px] text-slate-400 font-bold">최적 트림 비율</div>
+        <div class="text-sm font-black font-mono text-emerald-300 mt-0.5">${m.optimalTrimPct || 0}%</div>
+      </div>
+      <div class="p-2.5 rounded-xl bg-slate-950/70 border border-slate-800">
+        <div class="text-[11px] text-slate-400 font-bold">풍상 / 풍하 VMG</div>
+        <div class="text-sm font-black font-mono text-amber-300 mt-0.5">${m.upwindVmgKnots || 0} / ${m.downwindVmgKnots || 0}k</div>
+      </div>
+      <div class="p-2.5 rounded-xl bg-slate-950/70 border border-slate-800">
+        <div class="text-[11px] text-slate-400 font-bold">제네이커 활용률</div>
+        <div class="text-sm font-black font-mono text-fuchsia-300 mt-0.5">${m.gennakerDownwindPct || 0}%</div>
+      </div>
+      <div class="p-2.5 rounded-xl bg-slate-950/70 border border-slate-800">
+        <div class="text-[11px] text-slate-400 font-bold">노고존 체류</div>
+        <div class="text-sm font-black font-mono text-rose-300 mt-0.5">${m.noGoTotalSec || 0}s</div>
+      </div>
+      <div class="p-2.5 rounded-xl bg-slate-950/70 border border-slate-800">
+        <div class="text-[11px] text-slate-400 font-bold">총 반칙 / 조타(T/G)</div>
+        <div class="text-sm font-black font-mono text-white mt-0.5">${m.penaltyCount || 0}건 · ${m.tackCount || 0}/${m.gybeCount || 0}</div>
+      </div>
+    </div>
+
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+      <div class="p-4 rounded-2xl bg-slate-950/65 border border-rose-500/35 space-y-2.5">
+        <h3 class="text-sm font-black text-rose-300 flex items-center space-x-1.5"><span>⚖️</span><span>경기 중 반칙 및 RRS 판정 (${m.penaltyCount || 0}건)</span></h3>
+        <div class="space-y-2">${penaltiesHtml}</div>
+      </div>
+
+      <div class="p-4 rounded-2xl bg-slate-950/65 border border-emerald-500/35 space-y-2.5">
+        <h3 class="text-sm font-black text-emerald-300 flex items-center space-x-1.5"><span>🌟</span><span>잘한 점 (Strengths)</span></h3>
+        <ul class="space-y-2">${renderBulletList(selected.strengths, 'bg-emerald-400')}</ul>
+      </div>
+
+      <div class="p-4 rounded-2xl bg-slate-950/65 border border-amber-500/35 space-y-2.5">
+        <h3 class="text-sm font-black text-amber-300 flex items-center space-x-1.5"><span>🔍</span><span>아쉬웠던 점 (Areas of Regret)</span></h3>
+        <ul class="space-y-2">${renderBulletList(selected.regrets, 'bg-amber-400')}</ul>
+      </div>
+
+      <div class="p-4 rounded-2xl bg-slate-950/65 border border-cyan-500/35 space-y-2.5">
+        <h3 class="text-sm font-black text-cyan-300 flex items-center space-x-1.5"><span>🧭</span><span>향후 발전 방향 (Coach Action Plan)</span></h3>
+        <ul class="space-y-2">${renderBulletList(selected.improvements, 'bg-cyan-400')}</ul>
+      </div>
+    </div>
+
+    <div class="p-4 rounded-2xl bg-gradient-to-r from-indigo-950/65 via-slate-950/80 to-cyan-950/65 border border-cyan-400/40">
+      <div class="text-xs font-black text-amber-300 mb-1">🎓 수석 요트 지도자 총평</div>
+      <p class="text-xs md:text-sm text-slate-100 leading-relaxed">${escapeHtml(selected.coachClosingNote)}</p>
+    </div>
+  `;
 }

@@ -731,11 +731,18 @@
           ocsBanner.classList.add('hidden');
         }
 
-        // 360 Penalty Alert Banner
+        // 360 / 720 Penalty Alert Banner
         const penBanner = document.getElementById('alertPenaltyBanner');
+        const penTitle = document.getElementById('penaltyTitle');
         if (player.isPenalized) {
+          const targetDeg = player.penaltyTargetDeg || 360;
           penBanner.classList.remove('hidden');
-          document.getElementById('penaltyAngleProgress').innerText = `${player.penaltyRotatedDeg || 0}° / 360°`;
+          if (penTitle) {
+            penTitle.innerText = player.penaltyReason
+              ? `${targetDeg}° 벌칙 회항 (${player.penaltyReason.split(':')[0]})`
+              : `${targetDeg}° 벌칙 회항`;
+          }
+          document.getElementById('penaltyAngleProgress').innerText = `${player.penaltyRotatedDeg || 0}° / ${targetDeg}°`;
         } else {
           penBanner.classList.add('hidden');
         }
@@ -1280,6 +1287,59 @@
       } catch (e) {}
     }
 
+    function escRemote(str) {
+      if (str === null || str === undefined) return '';
+      return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    }
+
+    function renderRemoteCoachBriefing(briefing) {
+      const box = document.getElementById('finishCoachBriefingContainer');
+      if (!box) return;
+      if (!briefing) {
+        box.innerHTML = '<div class="p-3 rounded-xl bg-slate-800/70 text-xs text-slate-300 text-center">코치 브리핑을 불러오는 중...</div>';
+        return;
+      }
+      const m = briefing.metrics || {};
+      const penaltiesHtml = (briefing.penalties && briefing.penalties.length > 0)
+        ? briefing.penalties.map(p => `<div class="text-xs text-rose-200">• <b>[${escRemote(p.ruleCode)}] ${escRemote(p.title)}</b> (${escRemote(p.timeLabel)} · ${escRemote(p.impact)})</div>`).join('')
+        : '<div class="text-xs text-emerald-300 font-bold">✓ 반칙 없음 (클린 세일링)</div>';
+      const listHtml = (arr, cls) => (arr || []).map(x => `<li class="text-xs ${cls} leading-relaxed">• ${escRemote(x)}</li>`).join('');
+
+      box.innerHTML = `
+        <div class="p-3 rounded-2xl bg-slate-950/90 border border-cyan-500/40 text-left space-y-2.5">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-black text-amber-300">🎓 수석 지도자 평가</span>
+            <span class="px-2 py-0.5 rounded-lg bg-amber-400 text-slate-950 text-xs font-black">${escRemote(briefing.overallGrade)} (${briefing.gradeScore || 0}점)</span>
+          </div>
+          <p class="text-xs font-bold text-cyan-200 leading-snug">${escRemote(briefing.coachHeadline)}</p>
+          <div class="grid grid-cols-3 gap-1.5 text-center text-[11px] font-mono">
+            <div class="p-1.5 rounded-lg bg-slate-900 border border-slate-800"><div class="text-slate-400">평균/최고</div><div class="text-cyan-300 font-black">${m.avgSpeedKnots || 0}/${m.maxSpeedKnots || 0}k</div></div>
+            <div class="p-1.5 rounded-lg bg-slate-900 border border-slate-800"><div class="text-slate-400">최적트림</div><div class="text-emerald-300 font-black">${m.optimalTrimPct || 0}%</div></div>
+            <div class="p-1.5 rounded-lg bg-slate-900 border border-slate-800"><div class="text-slate-400">제네이커</div><div class="text-fuchsia-300 font-black">${m.gennakerDownwindPct || 0}%</div></div>
+          </div>
+          <div class="p-2 rounded-xl bg-rose-950/40 border border-rose-500/40 space-y-1">
+            <div class="text-[11px] font-black text-rose-300">⚖️ 반칙 내역 (${m.penaltyCount || 0}건)</div>
+            ${penaltiesHtml}
+          </div>
+          <div class="p-2 rounded-xl bg-emerald-950/35 border border-emerald-500/35 space-y-1">
+            <div class="text-[11px] font-black text-emerald-300">🌟 잘한 점</div>
+            <ul class="space-y-1">${listHtml(briefing.strengths, 'text-slate-200')}</ul>
+          </div>
+          <div class="p-2 rounded-xl bg-amber-950/35 border border-amber-500/35 space-y-1">
+            <div class="text-[11px] font-black text-amber-300">🔍 아쉬웠던 점</div>
+            <ul class="space-y-1">${listHtml(briefing.regrets, 'text-slate-200')}</ul>
+          </div>
+          <div class="p-2 rounded-xl bg-cyan-950/35 border border-cyan-500/35 space-y-1">
+            <div class="text-[11px] font-black text-cyan-300">🧭 향후 발전 방향</div>
+            <ul class="space-y-1">${listHtml(briefing.improvements, 'text-slate-200')}</ul>
+          </div>
+          <div class="p-2 rounded-xl bg-slate-900 border border-indigo-400/40 text-xs text-slate-200 leading-relaxed">
+            ${escRemote(briefing.coachClosingNote)}
+          </div>
+        </div>
+      `;
+    }
+
     function showRemoteFinishCelebration(player, gameData) {
       if (navigator.vibrate) {
         try { navigator.vibrate([300, 150, 300, 150, 600]); } catch (_) {}
@@ -1297,6 +1357,18 @@
         title.innerHTML = `${medal} ${player.finishRank || player.rank || 1}위 골인 완주!`;
         const timeFormatted = formatGameRaceTime(player.elapsedSeconds);
         sub.innerText = `경기 소요 시간: ${timeFormatted} (${player.elapsedSeconds || 0}초) • ${gameData.courseName || gameData.courseType || 'L1 코스'}`;
+        renderRemoteCoachBriefing(player.coachBriefing || null);
+        if (!player.coachBriefing) {
+          fetch('/api/game/briefing')
+            .then(r => r.json())
+            .then(res => {
+              const mine = res && res.briefing && Array.isArray(res.briefing.boats)
+                ? res.briefing.boats.find(b => b.playerId === player.id)
+                : null;
+              if (mine) renderRemoteCoachBriefing(mine);
+            })
+            .catch(() => {});
+        }
         modal.classList.remove('hidden');
       }
     }
@@ -1310,17 +1382,19 @@
     connectWs();
   </script>
 
-  <!-- Finish Celebration Modal -->
-  <div id="finishModal" class="hidden fixed inset-0 z-50 bg-slate-950/90 backdrop-blur-md flex items-center justify-center p-4">
-    <div class="bg-gradient-to-b from-slate-900 to-slate-950 border-2 border-yellow-500/80 rounded-3xl p-6 w-full max-w-sm text-center shadow-2xl relative overflow-hidden">
-      <div class="text-5xl mb-2 animate-bounce">🏆</div>
+  <!-- Finish Celebration & Coach Briefing Modal -->
+  <div id="finishModal" class="hidden fixed inset-0 z-50 bg-slate-950/90 backdrop-blur-md flex items-center justify-center p-3">
+    <div class="bg-gradient-to-b from-slate-900 to-slate-950 border-2 border-yellow-500/80 rounded-3xl p-5 w-full max-w-md max-h-[90vh] overflow-y-auto text-center shadow-2xl relative space-y-3">
+      <div class="text-4xl animate-bounce">🏆</div>
       <div class="text-xs font-black uppercase tracking-widest text-amber-400">Olympic Finish Ceremony</div>
-      <h2 id="finishModalTitle" class="text-2xl font-black text-white mt-1">1위 골인 완주!</h2>
-      <p id="finishModalSub" class="text-xs text-slate-300 mt-2 font-mono">기록: 45초 • 코스: L1</p>
-      <div class="mt-4 p-3 rounded-xl bg-yellow-950/40 border border-yellow-600/40 text-amber-200 text-xs">
-        축하합니다! 공식 경기를 성공적으로 완주했습니다.
+      <h2 id="finishModalTitle" class="text-2xl font-black text-white">1위 골인 완주!</h2>
+      <p id="finishModalSub" class="text-xs text-slate-300 font-mono">기록: 45초 • 코스: L1</p>
+      <div id="finishCoachBriefingContainer" class="text-left">
+        <div class="p-3 rounded-xl bg-yellow-950/40 border border-yellow-600/40 text-amber-200 text-xs text-center">
+          축하합니다! 공식 경기를 성공적으로 완주했습니다.
+        </div>
       </div>
-      <button onclick="dismissFinishModal()" class="mt-5 w-full py-3 bg-gradient-to-r from-amber-500 to-yellow-500 text-slate-950 font-black text-sm rounded-xl shadow-lg transition active:scale-95">
+      <button onclick="dismissFinishModal()" class="w-full py-3 bg-gradient-to-r from-amber-500 to-yellow-500 text-slate-950 font-black text-sm rounded-xl shadow-lg transition active:scale-95">
         확인
       </button>
     </div>

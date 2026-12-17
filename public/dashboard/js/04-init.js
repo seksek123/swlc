@@ -239,6 +239,19 @@ function handleGameStateUpdate(state) {
     applyGameClock({ status: 'FINISHED', timerText: 'FINISH', timerLabel: '🏁 경기 종료', startTimeText: lastRenderedStartTimeText || '--:--:--' });
   }
 
+  const briefBtn = document.getElementById('btnCoachBriefing');
+  if (briefBtn) {
+    const highlight = state.status === 'FINISHED' || state.hasBriefing;
+    briefBtn.className = highlight
+      ? 'hidden sm:flex px-2.5 py-1 bg-amber-600/30 hover:bg-amber-500/45 text-amber-200 border border-amber-400/80 rounded-md text-xs font-black transition items-center space-x-1 whitespace-nowrap shadow-md animate-pulse'
+      : 'hidden sm:flex px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-600/70 rounded-md text-xs font-bold transition items-center space-x-1 whitespace-nowrap';
+  }
+  if (state.status === 'WAITING' || state.status === 'COUNTDOWN_30S') {
+    if (typeof latestRaceBriefing !== 'undefined') latestRaceBriefing = null;
+    if (typeof briefingModalAutoOpened !== 'undefined') briefingModalAutoOpened = false;
+    if (typeof closeCoachBriefingModal === 'function') closeCoachBriefingModal();
+  }
+
   if (state.courseType && state.courseType !== currentGameCourseType) {
     updateGameCourseUI(state.courseType);
     drawGameCourseGuideLine(state.courseType);

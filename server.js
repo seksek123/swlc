@@ -134,6 +134,11 @@ app.get('/api/game/state', (req, res) => {
   res.json({ success: true, ...gameEngine.getGameState() });
 });
 
+app.get('/api/game/briefing', (req, res) => {
+  const briefing = gameEngine.getRaceBriefing();
+  res.json({ success: !!briefing, briefing });
+});
+
 app.post('/api/game/start', requireLocalAdmin, (req, res) => {
   gameEngine.startGameCountdown();
   res.json({ success: true, status: gameEngine.status, countdownSeconds: gameEngine.countdownSeconds });

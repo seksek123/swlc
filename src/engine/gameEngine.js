@@ -15,6 +15,13 @@
 
 const { getDistanceMeters, getBearing, checkLineCrossing, isNearMark } = require('./lineCrossing');
 const { clampToRiverSafeWater } = require('./hanRiverShore');
+const {
+  checkBoatMarkVisualCollision,
+  checkBoatBoatVisualCollision,
+  getTackFromHeading,
+  adjudicateBoatCollision
+} = require('./worldSailingRules');
+const { generatePlayerBriefing, generateRaceBriefing } = require('./coachBriefing');
 
 // Vibrant, distinct 16-color palette for player yachts
 const PLAYER_PALETTE = [
@@ -109,6 +116,66 @@ class GameEngine {
     this.hangangBuses = [];
     this.raceTimerSec = 0;
     this.busCooldownRemainingSec = 0;
+
+    // Pairwise visual boat collision cooldowns & post-race coach briefing snapshot
+    this.pairCollisionCooldowns = new Map();
+    this.lastRaceBriefing = null;
+  }
+
+  _createEmptyPlayerStats() {
+    return {
+      racingTicks: 0,
+      totalSpeedSum: 0,
+      maxSpeedKnots: 0,
+      totalDistanceM: 0,
+      optimalTrimTicks: 0,
+      luffingTicks: 0,
+      stalledTicks: 0,
+      noGoTimeTotalSec: 0,
+      noGoEntries: 0,
+      heavyRudderTicks: 0,
+      upwindTicks: 0,
+      upwindSpeedSum: 0,
+      upwindVmgSum: 0,
+      downwindTicks: 0,
+      downwindSpeedSum: 0,
+      downwindVmgSum: 0,
+      gennakerDownwindTicks: 0,
+      gennakerUpwindMistakeTicks: 0,
+      tackCount: 0,
+      gybeCount: 0,
+      startCrossDelaySec: null,
+      legSplits: []
+    };
+  }
+
+  _recordIncident(player, { ruleCode, category, title, detail, penaltyType }) {
+    if (!player) return;
+    if (!Array.isArray(player.incidentLog)) player.incidentLog = [];
+    const timeSec = this.startTime ? Math.max(0, (Date.now() - this.startTime) / 1000) : 0;
+    player.incidentLog.push({
+      timeSec: Math.round(timeSec * 10) / 10,
+      ruleCode: ruleCode || 'RRS',
+      category: category || 'RULE',
+      title: title || '규칙 위반',
+      detail: detail || '',
+      penaltyType: penaltyType || '페널티 적용'
+    });
+    if (player.incidentLog.length > 50) player.incidentLog.shift();
+  }
+
+  _nudgePlayerLatLonMeters(player, dxEastM, dyNorthM) {
+    if (!player) return;
+    const cosLat = Math.cos((player.lat * Math.PI) / 180) || 0.7927;
+    player.lat += dyNorthM / 111000;
+    player.lon += dxEastM / (111000 * cosLat);
+    clampToRiverSafeWater(player, this.raceManager.marks, 10.0);
+  }
+
+  getRaceBriefing() {
+    if (this.lastRaceBriefing) return this.lastRaceBriefing;
+    if (this.players.size === 0) return null;
+    return generateRaceBriefing(this);
   }
 
   /**
@@ -439,12 +506,15 @@ class GameEngine {
     const backNx = dot1 < 0 ? n1x : n2x;
     const backNy = dot1 < 0 ? n1y : n2y;
 
-    // 30 meters behind the start line
-    const rearDistanceM = 30.0;
+    // 30m rear line (second row staggered 55m behind when fleet > 4)
+    const row = Math.floor(index / 4);
+    const colIdx = index % 4;
+    const rowCount = Math.min(4, Math.max(1, total - row * 4));
+    const rearDistanceM = 30.0 + row * 25.0;
 
-    // Random lateral offset along the line (between 15% and 85% of line length to avoid buoy collisions)
-    const randomFrac = 0.20 + (Math.random() * 0.60);
-    const lateralOffset = (randomFrac - 0.5) * (lineLen * 0.7);
+    // Deterministic spread across [0.16 .. 0.84] of the line so boats never spawn colliding
+    const spreadFrac = rowCount === 1 ? 0.5 : (0.16 + (colIdx / Math.max(1, rowCount - 1)) * 0.68);
+    const lateralOffset = (spreadFrac - 0.5) * (lineLen * 0.76);
 
     const spawnMeterX = (backNx * rearDistanceM) + (ux * lateralOffset);
     const spawnMeterY = (backNy * rearDistanceM) + (uy * lateralOffset);
@@ -516,7 +586,7 @@ class GameEngine {
       pointOfSail: '노고존',
       pointOfSailEn: 'No-Go Zone',
       pointOfSailCode: 'NO_GO',
-      tack: 'PORT',
+      tack: getTackFromHeading(spawn.heading, this.windDirection),
       awaDeg: 0.0,               // Apparent Wind Angle = 0° (head-to-wind)
       awsKnots: parseFloat(tws.toFixed(1)),
       isOptimalTrim: false,
@@ -542,10 +612,15 @@ class GameEngine {
       penaltyReason: null,
       markTouchReason: null,
       penaltySignedDeg: 0,
-      penaltyRotatedDeg: 0,      // Accumulated turn rotation towards 360°
+      penaltyRotatedDeg: 0,      // Accumulated turn rotation towards penaltyTargetDeg (360° or 720°)
+      penaltyTargetDeg: 360,
       lastPenaltyClearedTime: 0, // Timestamp when last penalty was completed
+      lastTackChangeTime: 0,
       lastHeading: spawn.heading,
       lastHeadingFloat: spawn.heading,
+      incidentLog: [],
+      stats: this._createEmptyPlayerStats(),
+      coachBriefing: null,
 
       // Course Rounding Progress & Real-time Ranking
       leg: 1,                    // 1: Pre-start/Start, then follows L1 / L2 legs
@@ -618,6 +693,8 @@ class GameEngine {
     this.status = 'COUNTDOWN_30S';
     this.countdownSeconds = 30;
     this.startTime = Date.now() + 30000;
+    this.pairCollisionCooldowns.clear();
+    this.lastRaceBriefing = null;
     this.initHangangBuses();
 
     const rc = this.raceManager.marks.rc;
@@ -626,11 +703,23 @@ class GameEngine {
     // Reset race progress for all players while keeping positions and checking pre-start OCS
     for (const p of this.players.values()) {
       const side = this.checkSideOfStartLine(p.lat, p.lon, rc, pin);
+      p.incidentLog = [];
+      p.stats = this._createEmptyPlayerStats();
+      p.coachBriefing = null;
+      p.lastTackChangeTime = 0;
+      p.penaltyTargetDeg = 360;
       if (side === 'COURSE_SIDE' || p.isOcs) {
         p.isOcs = true;
         p.status = 'OCS';
         p.hasActivePenalty = true;
         p.penaltyReason = 'OCS (조기 출발 반칙 - 출발선 후방 복귀 필요)';
+        this._recordIncident(p, {
+          ruleCode: 'RRS-29',
+          category: 'OCS',
+          title: 'OCS 조기 출발 반칙',
+          detail: '카운트다운 시작 시 출발선 코스 측에 위치해 출발선 후방 복귀 의무가 발생했습니다.',
+          penaltyType: '출발선 후방 복귀'
+        });
       } else {
         p.isOcs = false;
         p.status = 'WAITING';
@@ -694,10 +783,20 @@ class GameEngine {
     for (const p of this.players.values()) {
       const side = this.checkSideOfStartLine(p.lat, p.lon, rc, pin);
       if (side === 'COURSE_SIDE' || p.isOcs) {
+        const wasOcs = !!p.isOcs;
         p.isOcs = true;
         p.status = 'OCS';
         p.hasActivePenalty = true;
         p.penaltyReason = 'OCS (조기 출발 반칙 - 출발선 후방 복귀 필요)';
+        if (!wasOcs) {
+          this._recordIncident(p, {
+            ruleCode: 'RRS-29',
+            category: 'OCS',
+            title: 'OCS 조기 출발 반칙',
+            detail: '스타트 건 순간 출발선 코스 측에 위치해 출발선 후방 복귀 의무가 발생했습니다.',
+            penaltyType: '출발선 후방 복귀'
+          });
+        }
         console.log(`[GameEngine] ⚠️ OCS VIOLATION: ${p.name} is over early at the start gun!`);
       } else {
         p.isOcs = false;
@@ -728,6 +827,8 @@ class GameEngine {
     this.countdownSeconds = 30;
     this.startTime = null;
     this.elapsedSeconds = 0;
+    this.pairCollisionCooldowns.clear();
+    this.lastRaceBriefing = null;
     this.initHangangBuses();
 
     let idx = 0;
@@ -738,6 +839,7 @@ class GameEngine {
       p.lon = spawn.lon;
       p.heading = spawn.heading;
       p.headingFloat = spawn.heading;
+      p.tack = getTackFromHeading(spawn.heading, this.windDirection);
       p.speedKnots = 0.0;
       p.heelAngleDeg = 0.0;
       p.rudderAngle = 0.0;
@@ -764,8 +866,13 @@ class GameEngine {
       p.hasActivePenalty = false;
       p.penaltySignedDeg = 0;
       p.penaltyRotatedDeg = 0;
+      p.penaltyTargetDeg = 360;
+      p.lastTackChangeTime = 0;
       p.markTouchReason = null;
       p.penaltyReason = null;
+      p.incidentLog = [];
+      p.stats = this._createEmptyPlayerStats();
+      p.coachBriefing = null;
       p.lastHeading = spawn.heading;
       p.lastHeadingFloat = spawn.heading;
       p.leg = 1;
@@ -802,6 +909,10 @@ class GameEngine {
       p.speedKnots = 0.0;
     }
 
+    if (this.startTime !== null && this.players.size > 0) {
+      this.lastRaceBriefing = generateRaceBriefing(this);
+    }
+
     console.log('[GameEngine] ⏹️ Game STOPPED by dashboard control.');
     this.broadcastGameState();
     this.broadcast({
@@ -833,7 +944,8 @@ class GameEngine {
     } else if (player.isGatePenalized) {
       player.penaltyReason = 'Gate 통과 반칙 (Start라인 금지구역 통과)';
     } else if (player.isPenalized) {
-      player.penaltyReason = player.markTouchReason || '마크 터치 (360° 벌칙 회항)';
+      const targetDeg = player.penaltyTargetDeg || 360;
+      player.penaltyReason = player.markTouchReason || `RRS ${targetDeg}° 벌칙 회항`;
     } else {
       player.penaltyReason = null;
     }
@@ -955,6 +1067,13 @@ class GameEngine {
               player.rudderAngle = 0.0;
               player.hasActivePenalty = true;
               player.penaltyReason = `한강버스(${bus.name}) ${Math.round(dangerRadius)}m 접근 페널티: 5초간 진행방향으로 끌려감`;
+              this._recordIncident(player, {
+                ruleCode: 'BUS-85M',
+                category: 'HANGANG_BUS',
+                title: `한강버스(${bus.name}) 항주파 흡입`,
+                detail: `${bus.name} 안전 반경 ${Math.round(dangerRadius)}m 이내(${Math.round(distToBus)}m) 진입으로 5초간 항로로 끌려갔습니다.`,
+                penaltyType: '5초간 조종 불능 & 항주파 드래그'
+              });
 
               if (distToBus < dangerRadius * 0.85) {
                 this._applyBusWakeOffset(player, bus, dangerRadius * 0.90);
@@ -1017,8 +1136,18 @@ class GameEngine {
       player.pointOfSailCode = pointOfSailCode;
 
       // Tack determination (Port vs Starboard)
+      const prevTack = player.tack;
       let relWind = ((twdDeg - player.heading + 540) % 360) - 180;
       player.tack = (relWind >= 0) ? 'STARBOARD' : 'PORT';
+      if (prevTack && prevTack !== player.tack) {
+        if (!player.stats) player.stats = this._createEmptyPlayerStats();
+        if (twaDeg < 65 && player.speedKnots >= 1.5) {
+          player.lastTackChangeTime = now;
+          player.stats.tackCount++;
+        } else if (twaDeg > 115) {
+          player.stats.gybeCount++;
+        }
+      }
 
       // 2. Apparent Wind Vector, Angle (AWA) & Speed (AWS)
       const bsMs = player.speedKnots * 0.514444;
@@ -1069,10 +1198,14 @@ class GameEngine {
       // 4. No-Go Zone In-Irons Deceleration & 5-Second Stop Rule
       // "그리고 노고존 진입시 달리던 속도에서 점차적으로 40~50%의 감속이 이루어지다가 시간이 5초를 초과할 시 속도가 0이되도록 계산해줘."
       const inNoGoZone = (twaDeg < 42.0);
+      const wasInNoGo = !!player.inNoGo;
       let trimEfficiency = 0.05;
 
       if (inNoGoZone) {
         player.inNoGo = true;
+        if (this.status === 'RACING' && !wasInNoGo && player.stats) {
+          player.stats.noGoEntries++;
+        }
         if (player.noGoTimeSec === undefined || player.noGoTimeSec === null || player.noGoTimeSec === 0) {
           // Just entered No-Go zone: record entry speed and first tick duration dt
           player.noGoTimeSec = dt;
@@ -1206,22 +1339,24 @@ class GameEngine {
       player.headingFloat = (player.headingFloat + turnRateDegSec * dtEff + 360) % 360;
       player.heading = Math.round(player.headingFloat);
 
-      // Penalty Turn Tracking (World Sailing Rule 44: signed 360° one-turn penalty)
+      // Penalty Turn Tracking (World Sailing Rule 44: 360° one-turn or 720° two-turns penalty)
       if (player.isPenalized) {
+        const targetDeg = player.penaltyTargetDeg || 360;
         const prevH = (player.lastHeadingFloat !== undefined) ? player.lastHeadingFloat : player.lastHeading;
         let signedDelta = player.headingFloat - prevH;
         while (signedDelta > 180) signedDelta -= 360;
         while (signedDelta <= -180) signedDelta += 360;
         player.penaltySignedDeg = (player.penaltySignedDeg || 0) + signedDelta;
         player.penaltyRotatedDeg = Math.abs(player.penaltySignedDeg);
-        if (player.penaltyRotatedDeg >= 360) {
+        if (player.penaltyRotatedDeg >= targetDeg) {
           player.isPenalized = false;
           player.penaltySignedDeg = 0;
           player.penaltyRotatedDeg = 0;
+          player.penaltyTargetDeg = 360;
           player.markTouchReason = null;
           player.lastPenaltyClearedTime = Date.now();
           this.syncPenaltyState(player);
-          console.log(`[GameEngine] ✅ 360° Penalty Turn COMPLETED by ${player.name}! Penalty cleared.`);
+          console.log(`[GameEngine] ✅ ${targetDeg}° Penalty Turn COMPLETED by ${player.name}! Penalty cleared.`);
         }
       }
       player.lastHeading = player.heading;
@@ -1239,6 +1374,34 @@ class GameEngine {
       // Han River Shoreline & Land Obstacle Clearance (10m Land Collision Prevention)
       clampToRiverSafeWater(player, this.raceManager.marks, 10.0);
 
+      // Accumulate racing telemetry for Head Coach post-race briefing
+      if (this.status === 'RACING' && player.status !== 'FINISHED') {
+        if (!player.stats) player.stats = this._createEmptyPlayerStats();
+        const st = player.stats;
+        st.racingTicks++;
+        st.totalSpeedSum += player.speedKnots;
+        if (player.speedKnots > st.maxSpeedKnots) st.maxSpeedKnots = player.speedKnots;
+        st.totalDistanceM += distM;
+        if (player.isOptimalTrim) st.optimalTrimTicks++;
+        if (player.isLuffing) st.luffingTicks++;
+        if (player.isStalled) st.stalledTicks++;
+        if (player.inNoGo) st.noGoTimeTotalSec += dt;
+        if (Math.abs(player.rudderAngle || 0) >= 24) st.heavyRudderTicks++;
+        if (twaDeg <= 65) {
+          st.upwindTicks++;
+          st.upwindSpeedSum += player.speedKnots;
+          st.upwindVmgSum += Math.max(0, player.speedKnots * Math.cos((twaDeg * Math.PI) / 180));
+        } else if (twaDeg >= 115) {
+          st.downwindTicks++;
+          st.downwindSpeedSum += player.speedKnots;
+          st.downwindVmgSum += Math.max(0, player.speedKnots * Math.abs(Math.cos((twaDeg * Math.PI) / 180)));
+          if (player.isGennakerHoisted) st.gennakerDownwindTicks++;
+        }
+        if (player.isGennakerHoisted && twaDeg <= 75) {
+          st.gennakerUpwindMistakeTicks++;
+        }
+      }
+
       // 11. World Sailing Rules & Course Tracking
       this.evaluateGameRules(player, { lat: prevLat, lon: prevLon, time: now - 50 }, { lat: player.lat, lon: player.lon, time: now });
 
@@ -1250,8 +1413,79 @@ class GameEngine {
       }
     }
 
+    // 12.5 Visual Boat-to-Boat Collision Detection & RRS Part 2 Adjudication
+    if (this.status === 'COUNTDOWN_30S' || this.status === 'RACING') {
+      this.resolveBoatToBoatVisualCollisions(twdDeg, now);
+    }
+
     // 13. Re-calculate Real-Time Rankings for all active boats
     this.calculateLiveRankings();
+  }
+
+  /**
+   * Detect visual hull overlap between active boats, separate hulls, and adjudicate under World Sailing RRS Part 2
+   */
+  resolveBoatToBoatVisualCollisions(twdDeg, now) {
+    const activePlayers = Array.from(this.players.values()).filter(p => p.status !== 'FINISHED');
+    if (activePlayers.length < 2) return;
+
+    const curCourse = COURSE_DEFINITIONS[this.courseType] || COURSE_DEFINITIONS.L1;
+
+    for (let i = 0; i < activePlayers.length; i++) {
+      for (let j = i + 1; j < activePlayers.length; j++) {
+        const pA = activePlayers[i];
+        const pB = activePlayers[j];
+        const col = checkBoatBoatVisualCollision(pA, pB);
+        if (!col.collided) continue;
+
+        const pushM = col.penetrationM * 0.55 + 2.5;
+        this._nudgePlayerLatLonMeters(pA, col.normalAx * pushM, col.normalAy * pushM);
+        this._nudgePlayerLatLonMeters(pB, -col.normalAx * pushM, -col.normalAy * pushM);
+
+        const pairKey = [pA.id, pB.id].sort().join('::');
+        const lastHit = this.pairCollisionCooldowns.get(pairKey) || 0;
+        if (now - lastHit < 6000) continue;
+        this.pairCollisionCooldowns.set(pairKey, now);
+
+        const verdict = adjudicateBoatCollision(pA, pB, {
+          twdDeg,
+          marks: this.raceManager.marks,
+          now,
+          courseLegs: curCourse.legs
+        });
+
+        const offender = verdict.penalizedBoat;
+        const rightOfWay = verdict.rightOfWayBoat;
+
+        offender.isPenalized = true;
+        offender.penaltyTargetDeg = verdict.penaltyTargetDeg || 720;
+        offender.penaltySignedDeg = 0;
+        offender.penaltyRotatedDeg = 0;
+        offender.markTouchReason = verdict.reason;
+        offender.speedKnots = parseFloat((offender.speedKnots * 0.65).toFixed(2));
+        this.syncPenaltyState(offender);
+        this._recordIncident(offender, {
+          ruleCode: verdict.ruleCode,
+          category: 'BOAT_COLLISION',
+          title: verdict.ruleTitle,
+          detail: verdict.detail,
+          penaltyType: '720° 2회전 페널티'
+        });
+
+        console.log(`[GameEngine] ⚖️ ${verdict.ruleCode} COLLISION: ${offender.name} fouled ${rightOfWay.name}! 720° penalty assigned.`);
+        this.broadcast({
+          type: 'GAME_PENALTY_ALERT',
+          data: {
+            playerId: offender.id,
+            name: offender.name,
+            reason: verdict.reason,
+            ruleCode: verdict.ruleCode,
+            penaltyTargetDeg: 720,
+            opponentName: rightOfWay.name
+          }
+        });
+      }
+    }
   }
 
   /**
@@ -1292,16 +1526,23 @@ class GameEngine {
 
       // 1. Pre-start phase (WAITING, COUNTDOWN_30S): crossing line forward -> OCS!
       if (this.status !== 'RACING') {
-        if (crossing && crossing.crossed && headingDiff < 90) {
+        if (crossing && crossing.crossed && headingDiff < 90 && !player.isOcs) {
           player.isOcs = true;
           player.status = 'OCS';
           player.hasActivePenalty = true;
           player.penaltyReason = 'OCS (조기 출발 반칙 - 출발선 후방 복귀 필요)';
+          this._recordIncident(player, {
+            ruleCode: 'RRS-29',
+            category: 'OCS',
+            title: 'OCS 조기 출발 반칙',
+            detail: '스타트 건 울리기 전 출발선을 조기 통과하여 출발선 후방 복귀 의무가 발생했습니다.',
+            penaltyType: '출발선 후방 복귀'
+          });
           console.log(`[GameEngine] ⚠️ Early Crossing before gun: ${player.name} is OCS!`);
           this.calculateLiveRankings();
           this.broadcast({
             type: 'GAME_PENALTY_ALERT',
-            data: { playerId: player.id, name: player.name, reason: player.penaltyReason }
+            data: { playerId: player.id, name: player.name, reason: player.penaltyReason, ruleCode: 'RRS-29' }
           });
         }
       } else {
@@ -1315,6 +1556,10 @@ class GameEngine {
               player.hasPassedStart = true;
               player.leg = 2; // Advance to Leg 2 (En route to Mark 1)
               justStartedThisStep = true; // Crucial: prevents Gate violation from triggering on start crossing!
+              if (!player.stats) player.stats = this._createEmptyPlayerStats();
+              if (player.stats.startCrossDelaySec === null) {
+                player.stats.startCrossDelaySec = this.startTime ? Math.max(0, (Date.now() - this.startTime) / 1000) : 0;
+              }
               console.log(`[GameEngine] 🏁 Valid start by ${player.name}! En route to Mark 1.`);
               this.broadcast({
                 type: 'GAME_LEG_ADVANCE',
@@ -1352,32 +1597,43 @@ class GameEngine {
     }
 
     // ----------------------------------------------------
-    // B. Mark Touch Foul (Rule 31: 6-meter collision triggers 360° Penalty)
+    // B. Visual Mark Touch Foul (RRS Rule 31: Graphical hull-to-buoy/RC contact triggers 360° Penalty)
     // ----------------------------------------------------
     const now = Date.now();
-    if (!player.isPenalized && (!player.lastPenaltyClearedTime || (now - player.lastPenaltyClearedTime > 6000))) {
+    if ((this.status === 'COUNTDOWN_30S' || this.status === 'RACING') && !player.isPenalized && (!player.lastPenaltyClearedTime || (now - player.lastPenaltyClearedTime > 6000))) {
       const marksList = [
-        { name: 'Mark 1', mark: m1 },
-        { name: 'Mark 2', mark: m2 },
-        { name: 'Mark 4', mark: m4 },
-        { name: 'RC선', mark: rc },
-        { name: 'Pin부표', mark: pin }
+        { key: 'mark1', name: 'Mark 1', mark: m1 },
+        { key: 'mark2', name: 'Mark 2', mark: m2 },
+        { key: 'mark4', name: 'Mark 4', mark: m4 },
+        { key: 'rc',    name: 'RC선',   mark: rc },
+        { key: 'pin',   name: 'Pin부표', mark: pin }
       ];
 
       for (const item of marksList) {
         if (!item.mark) continue;
-        const dist = getDistanceMeters(player.lat, player.lon, item.mark.lat, item.mark.lon);
-        if (dist <= 6.0) {
+        const col = checkBoatMarkVisualCollision(player, item.key, item.mark);
+        if (col.collided) {
+          const pushDist = col.penetrationM + 2.0;
+          this._nudgePlayerLatLonMeters(player, col.pushNx * pushDist, col.pushNy * pushDist);
+
           player.isPenalized = true;
-          player.markTouchReason = `마크 터치 (${item.name})`;
+          player.penaltyTargetDeg = 360;
+          player.markTouchReason = `RRS 제31조 마크 터치 (${item.name})`;
           player.penaltySignedDeg = 0;
           player.penaltyRotatedDeg = 0;
           this.syncPenaltyState(player);
-          console.log(`[GameEngine] 💥 FOUL: ${player.name} touched ${item.name}! 360° Penalty assigned.`);
+          this._recordIncident(player, {
+            ruleCode: 'RRS-31',
+            category: 'MARK_TOUCH',
+            title: `RRS 제31조 마크 터치 (${item.name})`,
+            detail: `그래픽 선체와 ${item.name} 부표/선박이 시각적으로 접촉하여 360° 1회전 페널티가 부과되었습니다.`,
+            penaltyType: '360° 1회전 페널티'
+          });
+          console.log(`[GameEngine] 💥 VISUAL FOUL (RRS-31): ${player.name} touched ${item.name}! 360° Penalty assigned.`);
           this.calculateLiveRankings();
           this.broadcast({
             type: 'GAME_PENALTY_ALERT',
-            data: { playerId: player.id, name: player.name, reason: player.penaltyReason }
+            data: { playerId: player.id, name: player.name, reason: player.penaltyReason, ruleCode: 'RRS-31', penaltyTargetDeg: 360 }
           });
           break;
         }
@@ -1408,11 +1664,18 @@ class GameEngine {
           player.isGatePenalized = true;
           player.hasActivePenalty = true;
           player.penaltyReason = 'Gate 통과 반칙 (Start라인 금지구역 통과)';
+          this._recordIncident(player, {
+            ruleCode: 'RRS-28',
+            category: 'GATE',
+            title: 'Gate 금지구역 통과 반칙',
+            detail: `Leg ${player.leg} 항해 중 금지된 Start/Finish 게이트 안쪽을 통과해 외곽 회항 해소가 필요합니다.`,
+            penaltyType: '게이트 외곽 회항 의무'
+          });
           console.log(`[GameEngine] ⚠️ GATE VIOLATION: ${player.name} cut through Gate during Leg ${player.leg}!`);
           this.calculateLiveRankings();
           this.broadcast({
             type: 'GAME_PENALTY_ALERT',
-            data: { playerId: player.id, name: player.name, reason: player.penaltyReason }
+            data: { playerId: player.id, name: player.name, reason: player.penaltyReason, ruleCode: 'RRS-28' }
           });
         }
       }
@@ -1494,6 +1757,12 @@ class GameEngine {
           if (isPortSide && (isPortBeamOrQuarter || (distM <= 55.0 && headingTowardsNext))) {
             // Valid Port Rounding completed!
             player.marksRounded.push(curLegDef.markKey);
+            if (!player.stats) player.stats = this._createEmptyPlayerStats();
+            player.stats.legSplits.push({
+              leg: player.leg,
+              name: curLegDef.name,
+              elapsedSec: this.startTime ? Math.round(Math.max(0, (Date.now() - this.startTime) / 1000) * 10) / 10 : 0
+            });
             player.leg += 1; // Advance to next leg
             console.log(`[GameEngine] 🚩 ${curLegDef.name} PORT ROUNDING completed by ${player.name}! Now on Leg ${player.leg}/${totalLegs}.`);
             this.broadcast({
@@ -1533,17 +1802,29 @@ class GameEngine {
           p.finishRank = idx + 1;
         });
 
+        const allPlayersList = Array.from(this.players.values());
+        const raceMeta = {
+          courseType: this.courseType,
+          courseName: curCourse.name,
+          windDirection: Math.round(this.windDirection || 317),
+          windSpeed: Math.round((this.windSpeed || 25) * 10) / 10
+        };
+        player.coachBriefing = generatePlayerBriefing(player, allPlayersList, raceMeta);
+
         console.log(`[GameEngine] 🏆 FINISH! Rank #${player.finishRank} - ${player.name} (${player.elapsedSeconds}s)`);
         this.broadcast({
           type: 'GAME_FINISH_EVENT',
           data: {
             rank: player.finishRank,
+            playerId: player.id,
             name: player.name,
             sailNo: player.sailNo,
             color: player.color,
             colorName: player.colorName,
             elapsedSeconds: player.elapsedSeconds,
-            courseType: this.courseType
+            courseType: this.courseType,
+            courseName: curCourse.name,
+            coachBriefing: player.coachBriefing
           }
         });
         this.calculateLiveRankings();
@@ -1553,13 +1834,15 @@ class GameEngine {
         const allFinished = allPlayers.length > 0 && allPlayers.every(p => p.status === 'FINISHED');
         if (allFinished && this.status === 'RACING') {
           this.status = 'FINISHED';
+          this.lastRaceBriefing = generateRaceBriefing(this);
           console.log('[GameEngine] 🏁 ALL PLAYERS FINISHED! Race officially concluded.');
           this.broadcast({
             type: 'GAME_ALL_FINISHED',
             data: {
               status: 'FINISHED',
               message: '모든 선수가 경기를 완주했습니다! 공식 경기가 종료되었습니다.',
-              courseType: this.courseType
+              courseType: this.courseType,
+              briefing: this.lastRaceBriefing
             }
           });
           this.broadcastGameState();
@@ -1772,6 +2055,8 @@ class GameEngine {
       hasActivePenalty: !!p.hasActivePenalty,
       penaltyReason: p.penaltyReason,
       penaltyRotatedDeg: Math.round(p.penaltyRotatedDeg),
+      penaltyTargetDeg: p.penaltyTargetDeg || 360,
+      penaltyCount: Array.isArray(p.incidentLog) ? p.incidentLog.length : 0,
       leg: p.leg,
       legName: legDef.name || '순항',
       rank: p.rank || 1,
@@ -1784,6 +2069,9 @@ class GameEngine {
       base.lastTrailPoint = trailArr.length > 0 ? trailArr[trailArr.length - 1] : null;
     } else {
       base.trail = trailArr.slice(-150);
+      if (p.coachBriefing) {
+        base.coachBriefing = p.coachBriefing;
+      }
     }
     return base;
   }
@@ -1830,6 +2118,7 @@ class GameEngine {
       hangangBuses: (this.hangangBuses || []).map(b => this._serializeBus(b, false)),
       playersCount: this.players.size,
       players: Array.from(this.players.values()).map(p => this._serializePlayer(p, curCourse, false)),
+      hasBriefing: !!this.lastRaceBriefing,
       isFullTrailMode: this.raceManager.isFullTrailMode !== undefined ? this.raceManager.isFullTrailMode : true
     };
   }

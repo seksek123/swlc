@@ -91,6 +91,11 @@
         <span>리모콘</span>
       </a>
 
+      <button id="btnCoachBriefing" onclick="openCoachBriefingModal()" class="hidden sm:flex px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-600/70 rounded-md text-xs font-bold transition items-center space-x-1 whitespace-nowrap" title="참가 선박별 수석 요트 지도자 경기 브리핑 보기">
+        <i class="fa-solid fa-clipboard-list text-cyan-300 text-xs"></i>
+        <span>경기 브리핑</span>
+      </button>
+
       <button onclick="toggleQrHubCollapse(false)" class="hidden sm:flex px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-amber-300 hover:text-white border border-amber-500/50 rounded-md text-xs font-bold transition items-center space-x-1 whitespace-nowrap" title="플레이어 입장용 QR 코드 보기">
         <i class="fa-solid fa-qrcode text-amber-300 text-xs"></i>
         <span>입장 QR</span>
@@ -369,6 +374,10 @@
             <span class="text-slate-300">상태 / 순위:</span>
             <span class="font-bold text-cyan-300" id="inspectorScore">출발 대기중</span>
           </div>
+          <button id="inspectorBriefingBtn" onclick="openCoachBriefingModal()" class="hidden w-full py-1.5 px-3 rounded-xl bg-amber-600/25 hover:bg-amber-500/35 text-amber-200 border border-amber-400/60 text-xs font-black transition flex items-center justify-center space-x-1.5 shadow">
+            <i class="fa-solid fa-graduation-cap text-amber-300"></i>
+            <span>이 선박 코치 브리핑 보기</span>
+          </button>
         </div>
       </div>
 
@@ -398,6 +407,35 @@
       </button>
     </div>
 
+  </div>
+
+  <!-- Olympic Sailing Head Coach Post-Race Briefing Modal -->
+  <div id="coachBriefingModal" class="hidden fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-3 md:p-6">
+    <div class="w-full max-w-5xl max-h-[92vh] flex flex-col bg-slate-900 border-2 border-cyan-500/50 rounded-2xl shadow-2xl overflow-hidden text-slate-100">
+      <div class="px-5 py-3.5 bg-slate-950/90 border-b border-slate-700/70 flex items-center justify-between gap-3 flex-shrink-0">
+        <div class="flex items-center space-x-3 min-w-0">
+          <div class="w-10 h-10 rounded-xl bg-gradient-to-tr from-amber-500 via-orange-500 to-cyan-500 flex items-center justify-center text-xl shadow-lg flex-shrink-0">🎓</div>
+          <div class="min-w-0">
+            <h2 class="text-base md:text-lg font-black text-white tracking-tight truncate">수석 요트 지도자 경기 브리핑 (Head Coach Debrief)</h2>
+            <p id="briefingRaceMeta" class="text-xs text-cyan-300 font-mono truncate">경기 데이터를 불러오는 중...</p>
+          </div>
+        </div>
+        <button onclick="closeCoachBriefingModal()" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-white border border-slate-600 text-xs font-bold transition flex items-center space-x-1.5 flex-shrink-0">
+          <i class="fa-solid fa-xmark"></i>
+          <span>닫기</span>
+        </button>
+      </div>
+
+      <!-- Per-Boat Tab Strip -->
+      <div id="briefingBoatTabs" class="px-4 py-2.5 bg-slate-950/60 border-b border-slate-800 flex items-center gap-2 overflow-x-auto flex-shrink-0">
+        <!-- Populated dynamically -->
+      </div>
+
+      <!-- Selected Boat Report Body -->
+      <div id="briefingBoatContent" class="flex-1 min-h-0 overflow-y-auto p-4 md:p-5 space-y-4">
+        <div class="text-center text-sm text-slate-400 py-12">참가 선박 데이터를 분석 중입니다...</div>
+      </div>
+    </div>
   </div>
 
   <script src="/shared/hanRiverShore.js"></script>
