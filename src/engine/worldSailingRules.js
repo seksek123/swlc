@@ -217,8 +217,8 @@ function buildVerdict(penalizedBoat, rightOfWayBoat, ruleCode, ruleTitle, reason
     rightOfWayBoat,
     ruleCode,
     ruleTitle,
-    penaltyTurns: 2,
-    penaltyTargetDeg: 720,
+    penaltyTurns: 1,
+    penaltyTargetDeg: 360,
     reason,
     detail
   };
@@ -277,8 +277,8 @@ function adjudicateBoatCollision(boatA, boatB, options = {}) {
         row,
         'RRS-18',
         'RRS 제18조 마크-룸(Mark-Room) 위반',
-        `RRS 제18조 마크-룸 위반: ${penalized.name}(바깥쪽) ↔ ${row.name}(안쪽) [720° 2회전]`,
-        `${markLabel} 반경 ${MARK_ROOM_ZONE_M}m 존 내 겹침 상황에서 바깥쪽 선박(${penalized.name}, 거리 ${Math.round(aIsOutside ? distA : distB)}m)이 안쪽 선박(${row.name}, 거리 ${Math.round(aIsOutside ? distB : distA)}m)에 마크-룸을 주지 않아 720° 페널티가 부과되었습니다.`
+        `RRS 제18조 마크-룸 위반: ${penalized.name}(바깥쪽) ↔ ${row.name}(안쪽) [360° 1회전]`,
+        `${markLabel} 반경 ${MARK_ROOM_ZONE_M}m 존 내 겹침 상황에서 바깥쪽 선박(${penalized.name}, 거리 ${Math.round(aIsOutside ? distA : distB)}m)이 안쪽 선박(${row.name}, 거리 ${Math.round(aIsOutside ? distB : distA)}m)에 마크-룸을 주지 않아 360° 페널티가 부과되었습니다.`
       );
     }
   }
@@ -294,8 +294,8 @@ function adjudicateBoatCollision(boatA, boatB, options = {}) {
       row,
       'RRS-13',
       'RRS 제13조 태킹 중 피항 의무 위반',
-      `RRS 제13조 태킹 중 충돌: ${penalized.name}(태킹) ↔ ${row.name} [720° 2회전]`,
-      `태킹 직후 클로즈홀드 코스를 완성하기 전 단계에서 ${penalized.name}이(가) 주변 선박(${row.name})에 대한 피항 의무를 위반하여 720° 페널티가 부과되었습니다.`
+      `RRS 제13조 태킹 중 충돌: ${penalized.name}(태킹) ↔ ${row.name} [360° 1회전]`,
+      `태킹 직후 클로즈홀드 코스를 완성하기 전 단계에서 ${penalized.name}이(가) 주변 선박(${row.name})에 대한 피항 의무를 위반하여 360° 페널티가 부과되었습니다.`
     );
   }
 
@@ -310,8 +310,8 @@ function adjudicateBoatCollision(boatA, boatB, options = {}) {
       row,
       'RRS-10',
       'RRS 제10조 포트-스타보드 피항 의무 위반',
-      `RRS 제10조 포트-스타보드 위반: ${penalized.name}(포트) ↔ ${row.name}(스타보드) [720° 2회전]`,
-      `반대 택 교차 상황에서 포트 택(${penalized.name})이 스타보드 택(${row.name})을 피항하지 않아 720° 페널티가 부과되었습니다.`
+      `RRS 제10조 포트-스타보드 위반: ${penalized.name}(포트) ↔ ${row.name}(스타보드) [360° 1회전]`,
+      `반대 택 교차 상황에서 포트 택(${penalized.name})이 스타보드 택(${row.name})을 피항하지 않아 360° 페널티가 부과되었습니다.`
     );
   }
 
@@ -329,8 +329,8 @@ function adjudicateBoatCollision(boatA, boatB, options = {}) {
       row,
       'RRS-11',
       'RRS 제11조 풍상-풍하 피항 의무 위반',
-      `RRS 제11조 풍상-풍하 위반: ${penalized.name}(풍상) ↔ ${row.name}(풍하) [720° 2회전]`,
-      `동일(${tackA}) 택 겹침 상황에서 풍상정(${penalized.name})이 풍하정(${row.name})을 피항하지 않아 720° 페널티가 부과되었습니다.`
+      `RRS 제11조 풍상-풍하 위반: ${penalized.name}(풍상) ↔ ${row.name}(풍하) [360° 1회전]`,
+      `동일(${tackA}) 택 겹침 상황에서 풍상정(${penalized.name})이 풍하정(${row.name})을 피항하지 않아 360° 페널티가 부과되었습니다.`
     );
   }
 
@@ -343,8 +343,8 @@ function adjudicateBoatCollision(boatA, boatB, options = {}) {
     row,
     'RRS-12',
     'RRS 제12조 전방-후방(Clear Astern) 피항 의무 위반',
-    `RRS 제12조 후방 피항 위반: ${penalized.name}(후방) ↔ ${row.name}(전방) [720° 2회전]`,
-    `동일 택 비겹침 상황에서 뒤따르던 선박(${penalized.name})이 앞선 선박(${row.name})과의 안전 거리를 유지하지 못해 720° 페널티가 부과되었습니다.`
+    `RRS 제12조 후방 피항 위반: ${penalized.name}(후방) ↔ ${row.name}(전방) [360° 1회전]`,
+    `동일 택 비겹침 상황에서 뒤따르던 선박(${penalized.name})이 앞선 선박(${row.name})과의 안전 거리를 유지하지 못해 360° 페널티가 부과되었습니다.`
   );
 }
 

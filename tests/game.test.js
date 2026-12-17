@@ -441,7 +441,7 @@ function testWorldSailingVisualCollisions() {
   const r10 = adjudicateBoatCollision(stbdBoat, portBoat, { twdDeg, marks: ctx.marks, now: 10000 });
   assert.strictEqual(r10.ruleCode, 'RRS-10');
   assert.strictEqual(r10.penalizedBoat.id, 'P');
-  assert.strictEqual(r10.penaltyTargetDeg, 720);
+  assert.strictEqual(r10.penaltyTargetDeg, 360);
 
   // Rule 11: Same Tack Overlapped -> Windward gives way to Leeward (both Starboard hdg 270°, wind 0° -> north is windward)
   const leeBoat = { id: 'L', name: 'LeewardBoat', lat: baseLat, lon: baseLon, heading: 270, leg: 2 };
@@ -483,7 +483,7 @@ function testWorldSailingVisualCollisions() {
   assert.strictEqual(r18.ruleCode, 'RRS-18');
   assert.strictEqual(r18.penalizedBoat.id, 'OUT');
 
-  // 3. Live GameEngine boat-to-boat collision, separation, 720° penalty & turn clearance
+  // 3. Live GameEngine boat-to-boat collision, separation, 360° penalty & turn clearance
   const ge = new GameEngine(ctx, () => {});
   try {
     ge.setGameMode(true);
@@ -516,31 +516,31 @@ function testWorldSailingVisualCollisions() {
     const sepDist = getDistanceMeters(pStbd.lat, pStbd.lon, pPort.lat, pPort.lon);
     assert.ok(sepDist > 15.0, `Colliding boats must be physically separated (>15m), got ${sepDist.toFixed(1)}m`);
     assert.strictEqual(pPort.isPenalized, true, 'Port boat must be penalized under RRS-10');
-    assert.strictEqual(pPort.penaltyTargetDeg, 720, 'Boat-to-boat collision must assign 720° penalty');
+    assert.strictEqual(pPort.penaltyTargetDeg, 360, 'Boat-to-boat collision must assign unified 360° penalty');
     assert.strictEqual(pStbd.isPenalized, false, 'Starboard right-of-way boat must remain clean');
     assert.ok(pPort.incidentLog.some(i => i.ruleCode === 'RRS-10'), 'Port boat incidentLog must record RRS-10');
 
-    // Verify 360° turn does NOT clear 720°, whereas 720° turn DOES clear it
-    pPort.penaltySignedDeg = 370;
-    pPort.penaltyRotatedDeg = 370;
+    // Verify <360° turn (250°) does NOT clear 360°, whereas >=360° turn (365°) DOES clear it
+    pPort.penaltySignedDeg = 250;
+    pPort.penaltyRotatedDeg = 250;
     pPort.rudderAngle = 35;
     // Move boats far apart so no new collision occurs during spin check
     const farPos = movePointMeters(pStbd.lat, pStbd.lon, 180, 300);
     pPort.lat = farPos.lat;
     pPort.lon = farPos.lon;
     ge.updatePhysics(0.05);
-    assert.strictEqual(pPort.isPenalized, true, '370° rotation must NOT clear a 720° collision penalty');
+    assert.strictEqual(pPort.isPenalized, true, '250° rotation must NOT clear a 360° collision penalty');
 
-    pPort.penaltySignedDeg = 725;
-    pPort.penaltyRotatedDeg = 725;
+    pPort.penaltySignedDeg = 365;
+    pPort.penaltyRotatedDeg = 365;
     ge.updatePhysics(0.05);
-    assert.strictEqual(pPort.isPenalized, false, 'Completing >=720° rotation must clear the 720° penalty');
-    assert.strictEqual(pPort.penaltyTargetDeg, 360, 'Cleared boat penaltyTargetDeg must reset to 360°');
+    assert.strictEqual(pPort.isPenalized, false, 'Completing >=360° rotation must clear the 360° penalty');
+    assert.strictEqual(pPort.penaltyTargetDeg, 360, 'Cleared boat penaltyTargetDeg must remain 360°');
   } finally {
     ge.destroy();
   }
 
-  console.log('✓ Visual hull/mark collisions & World Sailing RRS (10/11/12/13/18/31 + 720°) verified');
+  console.log('✓ Visual hull/mark collisions & World Sailing RRS (10/11/12/13/18/31 + unified 360°) verified');
 }
 
 function testCoachBriefingEngine() {
@@ -577,7 +577,7 @@ function testCoachBriefingEngine() {
     fouledBoat.finishRank = 2;
     fouledBoat.elapsedSeconds = '158.4';
     fouledBoat.incidentLog = [
-      { timeSec: 22.4, ruleCode: 'RRS-10', category: 'BOAT_COLLISION', title: 'RRS 제10조 포트-스타보드 피항 의무 위반', detail: '반대 택 교차 중 포트 측에서 스타보드 정과 충돌', penaltyType: '720° 2회전 페널티' },
+      { timeSec: 22.4, ruleCode: 'RRS-10', category: 'BOAT_COLLISION', title: 'RRS 제10조 포트-스타보드 피항 의무 위반', detail: '반대 택 교차 중 포트 측에서 스타보드 정과 충돌', penaltyType: '360° 1회전 페널티' },
       { timeSec: 74.0, ruleCode: 'RRS-31', category: 'MARK_TOUCH', title: 'RRS 제31조 마크 터치 (Mark 1)', detail: 'Mark 1 접촉', penaltyType: '360° 1회전 페널티' }
     ];
     fouledBoat.stats = {
@@ -699,7 +699,7 @@ function testDashboardAndRemoteHygiene() {
     combinedJs.includes('closeCoachBriefingModal') &&
     combinedJs.includes('selectBriefingBoat') &&
     combinedJs.includes('penaltyTargetDeg'),
-    'Dashboard must expose Coach Briefing modal, boat selector tabs, and 360°/720° penalty display'
+    'Dashboard must expose Coach Briefing modal, boat selector tabs, and unified 360° penalty display'
   );
 
   for (const m of dashHtml.matchAll(/\bon(?:click|change|input|submit)=["']([^"']+)["']/gi)) {
@@ -720,7 +720,7 @@ function testDashboardAndRemoteHygiene() {
     remoteHtml.includes('player.twaDeg') &&
     remoteHtml.includes('finishCoachBriefingContainer') &&
     remoteHtml.includes('penaltyTargetDeg'),
-    'Remote must show 360/720° penalty progress and post-race coach briefing'
+    'Remote must show unified 360° penalty progress and post-race coach briefing'
   );
 
   // 5. Versioning checks

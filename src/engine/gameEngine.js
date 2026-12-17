@@ -612,7 +612,7 @@ class GameEngine {
       penaltyReason: null,
       markTouchReason: null,
       penaltySignedDeg: 0,
-      penaltyRotatedDeg: 0,      // Accumulated turn rotation towards penaltyTargetDeg (360° or 720°)
+      penaltyRotatedDeg: 0,      // Accumulated turn rotation towards penaltyTargetDeg (360°)
       penaltyTargetDeg: 360,
       lastPenaltyClearedTime: 0, // Timestamp when last penalty was completed
       lastTackChangeTime: 0,
@@ -1339,7 +1339,7 @@ class GameEngine {
       player.headingFloat = (player.headingFloat + turnRateDegSec * dtEff + 360) % 360;
       player.heading = Math.round(player.headingFloat);
 
-      // Penalty Turn Tracking (World Sailing Rule 44: 360° one-turn or 720° two-turns penalty)
+      // Penalty Turn Tracking (World Sailing Rule 44: unified 360° one-turn penalty)
       if (player.isPenalized) {
         const targetDeg = player.penaltyTargetDeg || 360;
         const prevH = (player.lastHeadingFloat !== undefined) ? player.lastHeadingFloat : player.lastHeading;
@@ -1458,7 +1458,7 @@ class GameEngine {
         const rightOfWay = verdict.rightOfWayBoat;
 
         offender.isPenalized = true;
-        offender.penaltyTargetDeg = verdict.penaltyTargetDeg || 720;
+        offender.penaltyTargetDeg = verdict.penaltyTargetDeg || 360;
         offender.penaltySignedDeg = 0;
         offender.penaltyRotatedDeg = 0;
         offender.markTouchReason = verdict.reason;
@@ -1469,10 +1469,10 @@ class GameEngine {
           category: 'BOAT_COLLISION',
           title: verdict.ruleTitle,
           detail: verdict.detail,
-          penaltyType: '720° 2회전 페널티'
+          penaltyType: '360° 1회전 페널티'
         });
 
-        console.log(`[GameEngine] ⚖️ ${verdict.ruleCode} COLLISION: ${offender.name} fouled ${rightOfWay.name}! 720° penalty assigned.`);
+        console.log(`[GameEngine] ⚖️ ${verdict.ruleCode} COLLISION: ${offender.name} fouled ${rightOfWay.name}! 360° penalty assigned.`);
         this.broadcast({
           type: 'GAME_PENALTY_ALERT',
           data: {
@@ -1480,7 +1480,7 @@ class GameEngine {
             name: offender.name,
             reason: verdict.reason,
             ruleCode: verdict.ruleCode,
-            penaltyTargetDeg: 720,
+            penaltyTargetDeg: 360,
             opponentName: rightOfWay.name
           }
         });

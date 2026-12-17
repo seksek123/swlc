@@ -130,7 +130,7 @@ function buildStrengths(player, metrics, rank, totalBoats) {
   }
 
   if (metrics.penaltyCount === 0) {
-    strengths.push('경기 전반에 걸쳐 RRS(충돌·마크터치·OCS·Gate) 위반 없는 완전한 클린 세일링을 유지해 불필요한 360°/720° 회전 손실을 막았습니다.');
+    strengths.push('경기 전반에 걸쳐 RRS(충돌·마크터치·OCS·Gate) 위반 없는 완전한 클린 세일링을 유지해 불필요한 360° 회전 손실을 막았습니다.');
   }
 
   if (metrics.optimalTrimPct >= 60) {
@@ -171,7 +171,7 @@ function buildRegrets(player, metrics) {
   const regrets = [];
 
   if (metrics.rrsCollisionCount > 0) {
-    regrets.push(`선박 간 시각적 충돌로 RRS 720° 2회전 페널티가 ${metrics.rrsCollisionCount}회 부과되어, 즉각 감속 및 2회전 회항으로 큰 거리·시간 손실이 발생했습니다.`);
+    regrets.push(`선박 간 시각적 충돌로 RRS 360° 1회전 페널티가 ${metrics.rrsCollisionCount}회 부과되어, 즉각 감속 및 360° 회항으로 거리·시간 손실이 발생했습니다.`);
   }
   if (metrics.markTouchCount > 0) {
     regrets.push(`마크·부표 접촉(RRS 제31조)이 ${metrics.markTouchCount}회 발생해 라운딩 직전/직후 흐름이 끊기고 360° 벌칙 회항을 수행해야 했습니다.`);
@@ -221,7 +221,7 @@ function buildImprovements(player, metrics) {
   const tips = [];
 
   if (metrics.rrsCollisionCount > 0 || metrics.markTouchCount > 0) {
-    tips.push('RRS Part 2 전술 선행 판단 훈련: 교차 전 포트-스타보드(10조)·풍상-풍하(11조) 우선권을 20~30m 전에 미리 판독하고, 마크 반경 110m 존 진입 전 안쪽/바깥쪽 오버랩 정리로 720°·360° 페널티를 원천 차단하세요.');
+    tips.push('RRS Part 2 전술 선행 판단 훈련: 교차 전 포트-스타보드(10조)·풍상-풍하(11조) 우선권을 20~30m 전에 미리 판독하고, 마크 반경 110m 존 진입 전 안쪽/바깥쪽 오버랩 정리로 360° 페널티를 원천 차단하세요.');
   }
   if (metrics.ocsCount > 0 || (metrics.startDelaySec !== null && metrics.startDelaySec > 6.0)) {
     tips.push('Time-on-Distance(시간-거리) 스타트 루틴: 30초 카운트다운 중 T-12초~T-8초 구간에서 시트 트림과 가속 각도(TWA 48°~52°)를 먼저 맞춰 건과 동시에 2초 이내로 출발선을 통과하세요.');
