@@ -116,6 +116,11 @@ updateBigClock();
 const map = L.map('map', {
   center: [37.5608, 126.8815],
   zoom: 16,
+  minZoom: 13,
+  maxZoom: 20,
+  zoomSnap: 0.25,
+  zoomDelta: 0.25,
+  wheelPxPerZoomLevel: 240,
   zoomControl: false,
   attributionControl: false
 });
@@ -255,12 +260,14 @@ renderHanRiverBridges();
 
 // Base Tile Layers & Mode Switcher
 const satelliteLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
-  maxZoom: 19,
+  maxZoom: 20,
+  maxNativeZoom: 18,
   attribution: 'Tiles &copy; Esri'
 }).addTo(map);
 
 const osmLayer = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-  maxZoom: 19,
+  maxZoom: 20,
+  maxNativeZoom: 19,
   attribution: '&copy; OpenStreetMap contributors'
 });
 

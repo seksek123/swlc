@@ -685,7 +685,7 @@ function testDashboardAndRemoteHygiene() {
   const dashHtml = fs.readFileSync(path.join(ROOT_DIR, 'public/dashboard/index.html'), 'utf8');
   const dashCss = fs.readFileSync(path.join(ROOT_DIR, 'public/dashboard/css/dashboard.css'), 'utf8');
   const remoteHtml = fs.readFileSync(path.join(ROOT_DIR, 'public/remote/index.html'), 'utf8');
-  const jsFiles = ['01-map-and-bridges.js', '02-game-render.js', '03-qr-and-ws.js', '04-init.js'];
+  const jsFiles = ['01-map-and-bridges.js', '02-game-render.js', '03-qr-and-ws.js', '04-init.js', '05-how-to-play.js'];
 
   // 1. Zero non-game UI remnants in dashboard
   const forbiddenUiTokens = [
@@ -754,6 +754,31 @@ function testDashboardAndRemoteHygiene() {
   const twCss = fs.readFileSync(path.join(ROOT_DIR, 'public/vendor/tailwind/tailwind.min.css'), 'utf8');
   assert.ok(twCss.includes('172px') && twCss.includes('144px'), 'Compiled Tailwind CSS must contain updated QR frame sizing utilities');
 
+  assert.ok(
+    combinedJs.includes('zoomSnap: 0.25') &&
+    combinedJs.includes('zoomDelta: 0.25') &&
+    combinedJs.includes('wheelPxPerZoomLevel: 240'),
+    'Map must support 4x finer fractional zooming (zoomSnap/zoomDelta 0.25, wheelPxPerZoomLevel 240)'
+  );
+  assert.ok(
+    dashHtml.includes('id="btnHowToPlay"') &&
+    dashHtml.includes('id="howToPlayModal"') &&
+    dashHtml.includes('id="tutRemoteFrame"') &&
+    dashHtml.includes('id="tutFingerCursor"') &&
+    dashHtml.includes('id="tutSliderRudder"') &&
+    dashHtml.includes('id="tutSliderMain"') &&
+    dashHtml.includes('id="tutSliderJib"') &&
+    dashHtml.includes('id="tutBtnGennaker"') &&
+    dashHtml.includes('id="tutYachtSvg"') &&
+    dashHtml.includes('/dashboard/js/05-how-to-play.js') &&
+    combinedJs.includes('openHowToPlayModal') &&
+    combinedJs.includes('closeHowToPlayModal') &&
+    combinedJs.includes('selectHowToPlayStep') &&
+    combinedJs.includes('toggleHowToPlayAuto') &&
+    combinedJs.includes('handleTutManualInput') &&
+    combinedJs.includes('handleTutGennakerClick'),
+    'Dashboard must include interactive How-To-Play popup with animated finger remote & live yacht SVG'
+  );
   assert.ok(
     dashHtml.includes('id="coachBriefingModal"') &&
     dashHtml.includes('id="btnCoachBriefing"') &&

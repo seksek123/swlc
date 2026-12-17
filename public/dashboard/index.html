@@ -91,6 +91,11 @@
         <span>리모콘</span>
       </a>
 
+      <button id="btnHowToPlay" onclick="openHowToPlayModal()" class="px-2.5 py-1 bg-emerald-950/80 hover:bg-emerald-800/80 text-emerald-200 hover:text-white border border-emerald-500/60 rounded-md text-xs font-bold transition flex items-center space-x-1 whitespace-nowrap shadow-sm" title="리모콘 조종 및 요트 게임 방법 보기">
+        <i class="fa-solid fa-circle-question text-emerald-300 text-xs"></i>
+        <span>게임방법</span>
+      </button>
+
       <button id="btnCoachBriefing" onclick="openCoachBriefingModal()" class="hidden sm:flex px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-600/70 rounded-md text-xs font-bold transition items-center space-x-1 whitespace-nowrap" title="참가 선박별 수석 요트 지도자 경기 브리핑 보기">
         <i class="fa-solid fa-clipboard-list text-cyan-300 text-xs"></i>
         <span>경기 브리핑</span>
@@ -438,10 +443,247 @@
     </div>
   </div>
 
+  <!-- Interactive Game Tutorial (How To Play) Modal -->
+  <div id="howToPlayModal" onclick="closeHowToPlayModal()" class="hidden fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-2.5 md:p-5">
+    <div onclick="event.stopPropagation()" class="w-full max-w-5xl max-h-[94vh] flex flex-col bg-slate-900 border-2 border-emerald-500/50 rounded-2xl shadow-2xl overflow-hidden text-slate-100">
+      <!-- Modal Header -->
+      <div class="px-4 md:px-5 py-3 bg-slate-950/90 border-b border-slate-700/70 flex items-center justify-between gap-2 flex-shrink-0">
+        <div class="flex items-center space-x-3 min-w-0">
+          <div class="w-9 h-9 rounded-xl bg-gradient-to-tr from-emerald-500 via-teal-500 to-cyan-500 flex items-center justify-center text-lg shadow-lg flex-shrink-0">🎮</div>
+          <div class="min-w-0">
+            <h2 class="text-sm md:text-base font-black text-white tracking-tight truncate">요트 레이스 게임방법 (인터랙티브 가이드)</h2>
+            <p class="text-[11px] text-emerald-300 truncate">왼쪽 리모콘을 손가락으로 움직이면 오른쪽 요트가 어떻게 반응하는지 확인하세요</p>
+          </div>
+        </div>
+        <div class="flex items-center space-x-2 flex-shrink-0">
+          <button id="tutPlayToggleBtn" onclick="toggleHowToPlayAuto()" class="px-2.5 py-1.5 rounded-lg bg-emerald-950/80 hover:bg-emerald-800/80 text-emerald-200 border border-emerald-500/60 text-xs font-bold transition flex items-center space-x-1.5">
+            <i id="tutPlayToggleIcon" class="fa-solid fa-pause text-xs"></i>
+            <span id="tutPlayToggleText">자동 시연 중</span>
+          </button>
+          <button onclick="closeHowToPlayModal()" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-white border border-slate-600 text-xs font-bold transition flex items-center space-x-1">
+            <i class="fa-solid fa-xmark"></i>
+            <span>닫기</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- 5-Step Tabs -->
+      <div id="tutStepTabs" class="px-4 py-2 bg-slate-950/60 border-b border-slate-800 flex items-center gap-1.5 overflow-x-auto flex-shrink-0">
+        <button id="tutTab0" onclick="selectHowToPlayStep(0)" class="px-3 py-1.5 rounded-xl border text-xs font-black transition whitespace-nowrap flex-shrink-0 bg-emerald-600/35 border-emerald-400 text-white shadow">① 러더 (방향)</button>
+        <button id="tutTab1" onclick="selectHowToPlayStep(1)" class="px-3 py-1.5 rounded-xl border text-xs font-bold transition whitespace-nowrap flex-shrink-0 bg-slate-800/70 border-slate-700 text-slate-300 hover:text-white">② 메인 세일</button>
+        <button id="tutTab2" onclick="selectHowToPlayStep(2)" class="px-3 py-1.5 rounded-xl border text-xs font-bold transition whitespace-nowrap flex-shrink-0 bg-slate-800/70 border-slate-700 text-slate-300 hover:text-white">③ 집 세일</button>
+        <button id="tutTab3" onclick="selectHowToPlayStep(3)" class="px-3 py-1.5 rounded-xl border text-xs font-bold transition whitespace-nowrap flex-shrink-0 bg-slate-800/70 border-slate-700 text-slate-300 hover:text-white">④ 제네이커</button>
+        <button id="tutTab4" onclick="selectHowToPlayStep(4)" class="px-3 py-1.5 rounded-xl border text-xs font-bold transition whitespace-nowrap flex-shrink-0 bg-slate-800/70 border-slate-700 text-slate-300 hover:text-white">⑤ 코스 &amp; 규칙</button>
+      </div>
+
+      <!-- Split Stage: Left Smartphone Remote | Right Live Animated Yacht -->
+      <div class="flex-1 min-h-0 overflow-y-auto p-3 md:p-5">
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+
+          <!-- Left Column: Interactive Mini Smartphone Remote -->
+          <div class="lg:col-span-5 flex flex-col">
+            <div id="tutRemoteFrame" class="relative flex-1 bg-slate-950 border-[3px] border-slate-700 rounded-3xl p-3.5 shadow-2xl flex flex-col justify-between gap-2.5 overflow-hidden select-none">
+              <!-- Phone Top Notch & Telemetry -->
+              <div class="space-y-2">
+                <div class="flex items-center justify-between text-[10px] text-slate-400 font-mono border-b border-slate-800 pb-1.5">
+                  <span class="font-bold text-cyan-300">📱 스마트폰 리모콘</span>
+                  <span id="tutHudTrim" class="px-2 py-0.5 rounded bg-emerald-950/70 text-emerald-300 border border-emerald-600/50 font-sans font-black">최적 트림</span>
+                </div>
+                <div class="grid grid-cols-3 gap-1.5 text-center">
+                  <div class="bg-slate-900 rounded-xl py-1.5 px-1 border border-emerald-500/30">
+                    <div class="text-[10px] text-slate-400 font-bold">선속</div>
+                    <div class="text-base font-black font-mono text-emerald-300"><span id="tutHudSpeed">8.2</span>k</div>
+                  </div>
+                  <div class="bg-slate-900 rounded-xl py-1.5 px-1 border border-cyan-500/30">
+                    <div class="text-[10px] text-slate-400 font-bold">진침로</div>
+                    <div class="text-base font-black font-mono text-cyan-300"><span id="tutHudHeading">55</span>°</div>
+                  </div>
+                  <div class="bg-slate-900 rounded-xl py-1.5 px-1 border border-amber-500/30">
+                    <div class="text-[10px] text-slate-400 font-bold">범주 상태</div>
+                    <div id="tutHudPos" class="text-xs font-black text-amber-300 mt-0.5 truncate">클로즈홀드</div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Control 1: Gennaker Button -->
+              <div id="tutCardGennaker" class="rounded-2xl p-2 bg-slate-900 border-2 border-fuchsia-500/40 transition-all">
+                <button id="tutBtnGennaker" type="button" onclick="handleTutGennakerClick()" class="w-full py-2 px-3 rounded-xl border border-fuchsia-400/50 bg-slate-800 hover:bg-slate-700 text-white font-black text-xs flex items-center justify-between transition cursor-pointer">
+                  <span class="flex items-center space-x-2">
+                    <i class="fa-solid fa-parachute-box text-fuchsia-300 text-sm"></i>
+                    <span>제네이커 (풍하 부스트)</span>
+                  </span>
+                  <span id="tutValGennaker" class="px-2 py-0.5 rounded text-[11px] font-mono bg-slate-950 text-slate-300 border border-slate-700">OFF</span>
+                </button>
+              </div>
+
+              <!-- Control 2: Rudder Slider -->
+              <div id="tutCardRudder" class="rounded-2xl p-2.5 bg-slate-900 border-2 border-sky-500/50 space-y-1.5 transition-all">
+                <div class="flex items-center justify-between text-xs font-black">
+                  <span class="text-sky-300">🧭 러더 (방향키)</span>
+                  <span id="tutValRudder" class="font-mono text-white">0° 중앙</span>
+                </div>
+                <input id="tutSliderRudder" type="range" min="-35" max="35" step="1" value="0" oninput="handleTutManualInput('rudder', this.value)" class="w-full tut-slider tut-slider-rudder cursor-pointer" />
+                <div class="flex justify-between text-[10px] font-bold text-slate-400">
+                  <span>⬅️ PORT (-35°)</span>
+                  <span>0°</span>
+                  <span>STBD (+35°) ➡️</span>
+                </div>
+              </div>
+
+              <!-- Control 3: Main Sail Slider -->
+              <div id="tutCardMain" class="rounded-2xl p-2.5 bg-slate-900 border-2 border-indigo-500/40 space-y-1.5 transition-all">
+                <div class="flex items-center justify-between text-xs font-black">
+                  <span class="text-indigo-300">⛵ 메인 세일 (주 돛)</span>
+                  <span id="tutValMain" class="font-mono text-white">25°</span>
+                </div>
+                <input id="tutSliderMain" type="range" min="8" max="85" step="1" value="25" oninput="handleTutManualInput('main', this.value)" class="w-full tut-slider tut-slider-main cursor-pointer" />
+                <div class="flex justify-between text-[10px] font-bold text-slate-400">
+                  <span>당김 8° (풍상)</span>
+                  <span>풀어줌 85° (풍하)</span>
+                </div>
+              </div>
+
+              <!-- Control 4: Jib Sail Slider -->
+              <div id="tutCardJib" class="rounded-2xl p-2.5 bg-slate-900 border-2 border-emerald-500/40 space-y-1.5 transition-all">
+                <div class="flex items-center justify-between text-xs font-black">
+                  <span class="text-emerald-300">🔺 집 세일 (앞 돛)</span>
+                  <span id="tutValJib" class="font-mono text-white">22°</span>
+                </div>
+                <input id="tutSliderJib" type="range" min="6" max="75" step="1" value="22" oninput="handleTutManualInput('jib', this.value)" class="w-full tut-slider tut-slider-jib cursor-pointer" />
+                <div class="flex justify-between text-[10px] font-bold text-slate-400">
+                  <span>당김 6° (풍상)</span>
+                  <span>풀어줌 75° (풍하)</span>
+                </div>
+              </div>
+
+              <!-- Animated Finger Overlay (Demo Mode) -->
+              <div id="tutFingerCursor" class="tut-finger-cursor pointer-events-none hidden">
+                <div class="tut-finger-ripple"></div>
+                <div class="text-2xl drop-shadow-[0_4px_10px_rgba(0,0,0,0.9)]">👆</div>
+              </div>
+            </div>
+            <p class="text-[11px] text-slate-400 text-center mt-1.5">💡 슬라이더나 버튼을 직접 조작하면 즉시 수동 체험 모드로 전환됩니다.</p>
+          </div>
+
+          <!-- Right Column: Interactive Yacht Graphics + Step Explanation -->
+          <div class="lg:col-span-7 flex flex-col gap-3">
+            <!-- Animated Ocean & Yacht Stage -->
+            <div id="tutYachtStage" class="relative rounded-3xl border-2 border-cyan-500/40 bg-gradient-to-b from-slate-950 via-sky-950/80 to-slate-950 overflow-hidden shadow-2xl min-h-[260px] flex items-center justify-center">
+              <!-- Top HUD Inside Stage -->
+              <div class="absolute top-3 left-3 right-3 flex items-center justify-between gap-2 pointer-events-none z-10">
+                <div class="px-2.5 py-1 rounded-xl bg-slate-950/75 border border-cyan-500/50 text-[11px] font-bold text-cyan-200 flex items-center space-x-1.5">
+                  <i class="fa-solid fa-arrow-down text-sky-300 animate-bounce"></i>
+                  <span>바람 (위쪽 N 0° ➔ 아래로 부는 중)</span>
+                </div>
+                <div class="px-3 py-1 rounded-xl bg-slate-950/80 border border-amber-400/50 text-xs font-black font-mono text-amber-300">
+                  <span id="tutStageSpeed">8.2 kts</span> · <span id="tutStageBadge" class="text-emerald-300">최적 트림</span>
+                </div>
+              </div>
+
+              <!-- Live Action Callout Pill -->
+              <div id="tutCalloutBadge" class="absolute bottom-3 left-1/2 -translate-x-1/2 px-3 py-1 rounded-full bg-slate-950/85 border border-cyan-400/60 text-xs font-black text-cyan-200 whitespace-nowrap shadow-xl z-10 pointer-events-none">
+                러더를 좌우로 움직여 침로를 바꿉니다
+              </div>
+
+              <!-- Animated Yacht SVG -->
+              <svg id="tutYachtSvg" viewBox="0 0 380 280" class="w-full h-[270px] md:h-[295px]" xmlns="http://www.w3.org/2000/svg">
+                <defs>
+                  <linearGradient id="tutGenGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                    <stop offset="0%" stop-color="#ff007f" />
+                    <stop offset="50%" stop-color="#ffaa00" />
+                    <stop offset="100%" stop-color="#00f0ff" />
+                  </linearGradient>
+                  <linearGradient id="tutWindLineGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+                    <stop offset="0%" stop-color="rgba(186,230,253,0)" />
+                    <stop offset="70%" stop-color="rgba(186,230,253,0.45)" />
+                    <stop offset="100%" stop-color="rgba(224,242,254,0.7)" />
+                  </linearGradient>
+                </defs>
+
+                <!-- Wind Flow Lines from Top (0° North) -->
+                <g opacity="0.65">
+                  <line x1="65" y1="22" x2="65" y2="85" stroke="url(#tutWindLineGrad)" stroke-width="2" stroke-dasharray="6,6" />
+                  <path d="M60 78 L65 88 L70 78" fill="none" stroke="rgba(224,242,254,0.65)" stroke-width="2" stroke-linecap="round" />
+                  <line x1="315" y1="22" x2="315" y2="85" stroke="url(#tutWindLineGrad)" stroke-width="2" stroke-dasharray="6,6" />
+                  <path d="M310 78 L315 88 L320 78" fill="none" stroke="rgba(224,242,254,0.65)" stroke-width="2" stroke-linecap="round" />
+                  <line x1="190" y1="18" x2="190" y2="54" stroke="url(#tutWindLineGrad)" stroke-width="2" stroke-dasharray="5,5" />
+                  <path d="M185 48 L190 56 L195 48" fill="none" stroke="rgba(224,242,254,0.65)" stroke-width="2" stroke-linecap="round" />
+                </g>
+
+                <!-- No-Go Zone Wedge (±42° into wind at center 190,148) -->
+                <path d="M 190,148 L 116,66 A 110,110 0 0 1 264,66 Z" fill="rgba(244,63,94,0.13)" stroke="rgba(244,63,94,0.45)" stroke-width="1.2" stroke-dasharray="4,3" />
+                <text x="190" y="68" fill="rgba(251,113,133,0.85)" font-size="9.5" font-weight="800" text-anchor="middle">🚫 노고존 (±42° 정지구역)</text>
+
+                <!-- Interactive Boat Group (Rotated around 190, 148) -->
+                <g id="tutBoatGroup" transform="translate(190, 148) rotate(55)">
+                  <!-- Speed Wake Streaks behind stern -->
+                  <g id="tutWakeLines" opacity="0.6">
+                    <path d="M -18 58 Q -24 85 -30 112" stroke="rgba(186,230,253,0.6)" stroke-width="2" stroke-dasharray="5,4" fill="none" />
+                    <path d="M 18 58 Q 24 85 30 112" stroke="rgba(186,230,253,0.6)" stroke-width="2" stroke-dasharray="5,4" fill="none" />
+                  </g>
+
+                  <!-- Turn Direction Arc -->
+                  <path id="tutTurnArc" d="M 0 -72 A 72 72 0 0 1 0 -72" fill="none" stroke="#38bdf8" stroke-width="3" stroke-linecap="round" opacity="0" />
+
+                  <!-- Boat Hull -->
+                  <path d="M 0 -58 C 22 -40, 26 24, 18 46 L -18 46 C -26 24, -22 -40, 0 -58 Z"
+                        fill="#00f0ff" stroke="#ffffff" stroke-width="2.2"
+                        style="filter: drop-shadow(0 0 14px rgba(0,240,255,0.45));" />
+                  <!-- Cockpit -->
+                  <path d="M -10 4 L 10 4 L 9 40 L -9 40 Z" fill="#0f172a" opacity="0.88" />
+
+                  <!-- Jib Sail (Front sail) -->
+                  <path id="tutJibSailPath" d="M 0 -54 Q -10 -34 -20 -18 L 0 -16 Z"
+                        fill="rgba(255,255,255,0.95)" stroke="#10b981" stroke-width="1.8" />
+
+                  <!-- Gennaker Group (visible when hoisted) -->
+                  <g id="tutGennakerGroup" opacity="0">
+                    <line x1="0" y1="-54" x2="0" y2="-74" stroke="#0f172a" stroke-width="3.5" stroke-linecap="round" />
+                    <circle cx="0" cy="-74" r="2.8" fill="#38bdf8" />
+                    <path id="tutGenPath" d="M 0,-74 C -42,-84 -66,-52 -46,-26 C -30,-10 0,-18 0,-18 Z"
+                          fill="url(#tutGenGrad)" stroke="#ffffff" stroke-width="1.8" />
+                  </g>
+
+                  <!-- Main Sail & Boom -->
+                  <path id="tutMainSailPath" d="M 0 -16 Q -18 12 -26 36 L 0 32 Z"
+                        fill="rgba(255,255,255,0.95)" stroke="#6366f1" stroke-width="2" />
+                  <line id="tutMainBoom" x1="0" y1="-16" x2="-26" y2="36" stroke="#ffffff" stroke-width="3.6" stroke-linecap="round" />
+                  <circle cx="0" cy="-16" r="4" fill="#ffffff" stroke="#0f172a" stroke-width="1.5" />
+
+                  <!-- Rudder Blade -->
+                  <line id="tutRudderBlade" x1="0" y1="46" x2="0" y2="68" stroke="#38bdf8" stroke-width="5.5" stroke-linecap="round" />
+                  <circle cx="0" cy="46" r="3.2" fill="#ffffff" stroke="#0f172a" stroke-width="1.2" />
+                </g>
+              </svg>
+            </div>
+
+            <!-- Step Guide Explanation Card -->
+            <div id="tutStepDescBox" class="rounded-2xl bg-slate-950/85 border border-slate-700/70 p-3.5 md:p-4 space-y-2">
+              <h3 id="tutStepTitle" class="text-sm md:text-base font-black text-emerald-300">① 러더 (방향키) — 좌우 선회 조종</h3>
+              <p id="tutStepDesc" class="text-xs md:text-sm text-slate-200 leading-relaxed">
+                러더 슬라이더를 왼쪽(PORT, -35°)이나 오른쪽(STBD, +35°)으로 밀면 선미 방향타가 꺾이며 요트가 회전합니다. 손을 떼면 자동으로 중앙(0°)으로 복귀합니다.
+              </p>
+              <div id="tutStepTip" class="text-xs text-cyan-200 bg-cyan-950/40 border border-cyan-500/30 rounded-xl px-3 py-2 font-semibold">
+                💡 실전 팁: 직진할 때는 0° 부근을 유지하고, 선회할 때만 필요한 만큼만 꺾어야 속도 손실(항력)을 줄일 수 있습니다.
+              </div>
+              <div id="tutRulesGrid" class="hidden grid grid-cols-2 gap-2 pt-1 text-[11px]">
+                <div class="p-2 rounded-xl bg-slate-900 border border-cyan-500/30"><b class="text-cyan-300">🚩 반시계(Port) 회항</b><br>모든 마크를 배의 왼쪽(좌현)에 두고 돌아야 다음 구간이 인정됩니다.</div>
+                <div class="p-2 rounded-xl bg-slate-900 border border-rose-500/30"><b class="text-rose-300">⚠️ OCS / 충돌 360°</b><br>조기 출발 시 출발선 뒤로 복귀, 충돌·마크 터치 시 360° 1회전으로 페널티가 해소됩니다.</div>
+                <div class="p-2 rounded-xl bg-slate-900 border border-amber-500/30"><b class="text-amber-300">🚫 노고존 (바람 ±42°)</b><br>바람 정면을 향하면 돛이 펄럭이며 5초 뒤 속도가 0kts로 멈춥니다.</div>
+                <div class="p-2 rounded-xl bg-slate-900 border border-purple-500/30"><b class="text-purple-300">🚌 한강버스 68m 주의</b><br>보라색 점선 원 안에 들어가면 5초간 항주파에 끌려가니 피해서 항해하세요.</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <script src="/shared/hanRiverShore.js"></script>
   <script src="/dashboard/js/01-map-and-bridges.js"></script>
   <script src="/dashboard/js/02-game-render.js"></script>
   <script src="/dashboard/js/03-qr-and-ws.js"></script>
   <script src="/dashboard/js/04-init.js"></script>
+  <script src="/dashboard/js/05-how-to-play.js"></script>
 </body>
 </html>
