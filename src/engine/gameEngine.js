@@ -130,7 +130,7 @@ class GameEngine {
     this.demoRoundNumber = 0;
     this.demoRestartTimeout = null;
     this.demoRestartDelayMs = 4500;
-    this.demoCountdownSec = 8;
+    this.demoCountdownSec = 6;
   }
 
   _createEmptyPlayerStats() {
@@ -851,8 +851,8 @@ class GameEngine {
     const backNx = -toM1x / lenM1;
     const backNy = -toM1y / lenM1;
     const twd = this.getCalculatedWindDirection();
-    // Spawn on a clean close-reaching heading (52° off wind) so boats move immediately without No-Go stall
-    const startHeading = Math.round((twd + 52) % 360);
+    // Spawn on clean parallel STARBOARD close-reach heading (-52° off wind) so boats never cross paths at pre-start
+    const startHeading = Math.round((twd - 52 + 360) % 360);
 
     const demoSpecs = [
       {
@@ -862,8 +862,8 @@ class GameEngine {
         color: '#00f0ff',
         borderColor: '#0891b2',
         colorName: '네온 시안',
-        slotFrac: 0.24,
-        rearDistM: 28,
+        slotFrac: 0.34,
+        rearDistM: 42,
         isDemoHero: true,
         isDemoGhost: false,
         isDemoBot: false,
@@ -876,8 +876,8 @@ class GameEngine {
         color: '#94a3b8',
         borderColor: '#475569',
         colorName: '고스트 슬레이트',
-        slotFrac: 0.52,
-        rearDistM: 58,
+        slotFrac: 0.48,
+        rearDistM: 68,
         isDemoHero: false,
         isDemoGhost: true,
         isDemoBot: true,
@@ -890,8 +890,8 @@ class GameEngine {
         color: '#a78bfa',
         borderColor: '#6d28d9',
         colorName: '고스트 바이올렛',
-        slotFrac: 0.80,
-        rearDistM: 86,
+        slotFrac: 0.62,
+        rearDistM: 94,
         isDemoHero: false,
         isDemoGhost: true,
         isDemoBot: true,
@@ -925,12 +925,12 @@ class GameEngine {
         lon,
         heading: startHeading,
         headingFloat: startHeading,
-        speedKnots: 4.5,
-        heelAngleDeg: 6.0,
+        speedKnots: 3.8,
+        heelAngleDeg: 5.0,
 
         rudderAngle: 0.0,
-        mainSheetAngle: 58.0,
-        jibSheetAngle: 52.0,
+        mainSheetAngle: 64.0,
+        jibSheetAngle: 58.0,
         isGennakerHoisted: false,
 
         twaDeg: 52,
@@ -987,7 +987,7 @@ class GameEngine {
       });
     });
 
-    const countdownSec = this.demoCountdownSec || 8;
+    const countdownSec = this.demoCountdownSec || 6;
     this.startGameCountdown(countdownSec);
     this.startPhysicsLoop();
     console.log(`[GameEngine] 🎬 Demo Mode Round #${this.demoRoundNumber} STARTED on Course L1 (Hero: ${this.demoHeroId}, AI rivals: 2)`);
@@ -1264,7 +1264,7 @@ class GameEngine {
           memory: mem
         });
         const tierProfile = TIER_PROFILES[p.demoTier] || TIER_PROFILES.UPPER_MID;
-        const alpha = tierProfile.reactionAlpha || 0.55;
+        const alpha = ctrl.isYielding ? 0.90 : (tierProfile.reactionAlpha || 0.55);
         this.updatePlayerControl(p.id, {
           rudderAngle: Math.round(p.rudderAngle + (ctrl.rudderAngle - p.rudderAngle) * alpha),
           mainSheetAngle: Math.round(p.mainSheetAngle + (ctrl.mainSheetAngle - p.mainSheetAngle) * alpha),

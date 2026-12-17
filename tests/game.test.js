@@ -803,6 +803,16 @@ async function testDemoModeEndToEndL1Race() {
     );
     assert.strictEqual(hero.status, 'FINISHED', 'demo_hero must finish the L1 course via remote controls');
     assert.strictEqual(hero.finishRank, 1, `Elite remote hero must finish #1 (got #${hero.finishRank})`);
+    assert.strictEqual(
+      (hero.incidentLog || []).length,
+      0,
+      `Elite remote hero must finish with 0 fouls (got: ${JSON.stringify(hero.incidentLog)})`
+    );
+    const totalFleetFouls = [hero, ai1, ai2].reduce((sum, p) => sum + ((p.incidentLog || []).length), 0);
+    assert.ok(
+      totalFleetFouls <= 1,
+      `Gentlemanly Demo fleet must have <= 1 total foul (got ${totalFleetFouls}: hero=${hero.incidentLog.length}, ai1=${ai1.incidentLog.length}, ai2=${ai2.incidentLog.length})`
+    );
     assert.ok(gennakerOnTicks > 10 && gennakerOffTicks > 10, 'Elite hero must deploy gennaker downwind and drop upwind');
     assert.ok(ai1.leg >= 4 || ai1.status === 'FINISHED', `AI-1 must actively progress through L1 (leg=${ai1.leg})`);
     assert.ok(ai2.leg >= 4 || ai2.status === 'FINISHED', `AI-2 must actively progress through L1 (leg=${ai2.leg})`);

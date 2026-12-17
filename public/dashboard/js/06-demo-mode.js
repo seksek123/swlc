@@ -18,11 +18,13 @@ let demoPointerBound = false;
 let demoLastEmitMs = 0;
 let demoLastSentJson = '';
 let demoGennakerPulseUntil = 0;
+let demoLastZoneHighlight = 'rudder';
+let demoLastZoneChangedMs = 0;
 
 const demoCtrl = {
   rudderAngle: 0,
-  mainSheetAngle: 58,
-  jibSheetAngle: 52,
+  mainSheetAngle: 64,
+  jibSheetAngle: 58,
   isGennakerHoisted: false
 };
 
@@ -84,14 +86,16 @@ async function toggleDemoMode() {
       demoAutopilotMemory = {};
       demoLastSentJson = '';
       demoCtrl.rudderAngle = 0;
-      demoCtrl.mainSheetAngle = 58;
-      demoCtrl.jibSheetAngle = 52;
+      demoCtrl.mainSheetAngle = 64;
+      demoCtrl.jibSheetAngle = 58;
       demoCtrl.isGennakerHoisted = false;
+      demoLastZoneHighlight = 'rudder';
+      demoLastZoneChangedMs = 0;
     }
     const res = await fetch(endpoint, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(isDemoModeActive ? {} : { countdownSeconds: 8 })
+      body: JSON.stringify(isDemoModeActive ? {} : { countdownSeconds: 6 })
     });
     const data = await res.json();
     if (!res.ok || !data.success) {
@@ -401,16 +405,22 @@ function startDemoActuatorLoop() {
       });
 
       const prevGen = demoCtrl.isGennakerHoisted;
-      demoCtrl.rudderAngle = slewValue(demoCtrl.rudderAngle, plan.rudderAngle, 7);
-      demoCtrl.mainSheetAngle = slewValue(demoCtrl.mainSheetAngle, plan.mainSheetAngle, 6);
-      demoCtrl.jibSheetAngle = slewValue(demoCtrl.jibSheetAngle, plan.jibSheetAngle, 6);
+      demoCtrl.rudderAngle = slewValue(demoCtrl.rudderAngle, plan.rudderAngle, 3.0);
+      demoCtrl.mainSheetAngle = slewValue(demoCtrl.mainSheetAngle, plan.mainSheetAngle, 3.5);
+      demoCtrl.jibSheetAngle = slewValue(demoCtrl.jibSheetAngle, plan.jibSheetAngle, 3.5);
       demoCtrl.isGennakerHoisted = !!plan.isGennakerHoisted;
 
+      const nowMs = Date.now();
       if (demoCtrl.isGennakerHoisted !== prevGen) {
-        demoGennakerPulseUntil = Date.now() + 750;
+        demoGennakerPulseUntil = nowMs + 850;
       }
 
-      const activeZone = Date.now() < demoGennakerPulseUntil ? 'gennaker' : (plan.activeControl || 'rudder');
+      const desiredZone = nowMs < demoGennakerPulseUntil ? 'gennaker' : (plan.activeControl || 'rudder');
+      if (desiredZone !== demoLastZoneHighlight && (desiredZone === 'gennaker' || (nowMs - demoLastZoneChangedMs) >= 420)) {
+        demoLastZoneHighlight = desiredZone;
+        demoLastZoneChangedMs = nowMs;
+      }
+      const activeZone = (nowMs < demoGennakerPulseUntil) ? 'gennaker' : demoLastZoneHighlight;
       updateDemoRemoteSlidersUi();
       highlightDemoZone(activeZone);
 
@@ -451,8 +461,8 @@ function syncDemoModeFromState(state) {
     demoAutopilotMemory = {};
     demoLastSentJson = '';
     demoCtrl.rudderAngle = 0;
-    demoCtrl.mainSheetAngle = 58;
-    demoCtrl.jibSheetAngle = 52;
+    demoCtrl.mainSheetAngle = 64;
+    demoCtrl.jibSheetAngle = 58;
     demoCtrl.isGennakerHoisted = false;
     updateDemoRemoteSlidersUi();
     const elRound = document.getElementById('demoRoundBadge');
