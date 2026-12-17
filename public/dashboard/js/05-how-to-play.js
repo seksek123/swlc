@@ -360,8 +360,8 @@ function applyStepUI(stepIdx) {
     const tab = document.getElementById(`tutTab${idx}`);
     if (tab) {
       tab.className = idx === stepIdx
-        ? 'px-3 py-1.5 rounded-xl border text-xs font-black transition whitespace-nowrap flex-shrink-0 bg-emerald-600/35 border-emerald-400 text-white shadow'
-        : 'px-3 py-1.5 rounded-xl border text-xs font-bold transition whitespace-nowrap flex-shrink-0 bg-slate-800/70 border-slate-700 text-slate-300 hover:text-white';
+        ? 'px-3 py-1.5 rounded-xl border text-xs font-black transition whitespace-nowrap flex-shrink-0 bg-emerald-600/45 border-emerald-300 text-white shadow'
+        : 'px-3 py-1.5 rounded-xl border text-xs font-bold transition whitespace-nowrap flex-shrink-0 bg-slate-900/65 border-slate-600/70 text-slate-100 hover:text-white';
     }
   });
 

@@ -776,6 +776,8 @@ function testDashboardAndRemoteHygiene() {
     dashHtml.includes('id="tutTrackRudder"') &&
     dashHtml.includes('id="tutThumbRudder"') &&
     dashHtml.includes('id="tutYachtSvg"') &&
+    dashHtml.includes('rgba(2, 6, 23, 0.34)') &&
+    dashHtml.includes('bg-slate-950/15 backdrop-blur-[1px]') &&
     dashHtml.includes('/dashboard/js/05-how-to-play.js') &&
     combinedJs.includes('openHowToPlayModal') &&
     combinedJs.includes('closeHowToPlayModal') &&
