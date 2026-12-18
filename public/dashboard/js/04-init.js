@@ -5,7 +5,7 @@ let currentGameStatus = 'WAITING';
 let currentGameCourseType = 'L1';
 
 function handleGameStartStopToggle() {
-  if (!isLocalAdmin) return;
+  if (!hasAdminAccess()) return;
   if (currentGameStatus === 'COUNTDOWN_30S' || currentGameStatus === 'RACING') {
     triggerGameStop();
   } else {
@@ -16,9 +16,14 @@ function handleGameStartStopToggle() {
 function triggerGameStart() {
   fetch('/api/game/start', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: getAdminHeaders(),
     body: JSON.stringify({})
-  }).then(r => r.json()).then(res => {
+  }).then(async (r) => {
+    const res = await r.json().catch(() => ({}));
+    if (r.status === 403) {
+      handleAdminForbiddenResponse(res);
+      return;
+    }
     if (res && res.status) updateGameControlsUI(res.status);
   }).catch(() => {
     if (ws && ws.readyState === WebSocket.OPEN) {
@@ -30,9 +35,14 @@ function triggerGameStart() {
 function triggerGameStop() {
   fetch('/api/game/stop', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: getAdminHeaders(),
     body: JSON.stringify({})
-  }).then(r => r.json()).then(res => {
+  }).then(async (r) => {
+    const res = await r.json().catch(() => ({}));
+    if (r.status === 403) {
+      handleAdminForbiddenResponse(res);
+      return;
+    }
     if (res && res.state) handleGameStateUpdate(res.state);
     updateGameControlsUI('STOPPED');
   }).catch(() => {
@@ -43,16 +53,21 @@ function triggerGameStop() {
 }
 
 function triggerGameReset() {
-  if (!isLocalAdmin) return;
+  if (!hasAdminAccess()) return;
   if (currentGameStatus === 'COUNTDOWN_30S' || currentGameStatus === 'RACING') {
     alert('게임이 정지(Stop)된 상태에서만 대기/리셋이 가능합니다.');
     return;
   }
   fetch('/api/game/reset', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: getAdminHeaders(),
     body: JSON.stringify({})
-  }).then(r => r.json()).then(res => {
+  }).then(async (r) => {
+    const res = await r.json().catch(() => ({}));
+    if (r.status === 403) {
+      handleAdminForbiddenResponse(res);
+      return;
+    }
     if (res && res.error) { alert(res.error); return; }
     if (res && res.state) handleGameStateUpdate(res.state);
     updateGameControlsUI('WAITING');
@@ -64,15 +79,19 @@ function triggerGameReset() {
 }
 
 function setGameCourse(courseType) {
-  if (!isLocalAdmin) return;
+  if (!hasAdminAccess()) return;
   currentGameCourseType = (courseType === 'L2') ? 'L2' : 'L1';
   updateGameCourseUI(currentGameCourseType);
   drawGameCourseGuideLine(currentGameCourseType);
 
   fetch('/api/game/course', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: getAdminHeaders(),
     body: JSON.stringify({ courseType: currentGameCourseType })
+  }).then(async (r) => {
+    if (r.status === 403) {
+      handleAdminForbiddenResponse(await r.json().catch(() => ({})));
+    }
   }).catch(() => {
     if (ws && ws.readyState === WebSocket.OPEN) {
       ws.send(JSON.stringify({ type: 'SET_COURSE_TYPE', courseType: currentGameCourseType }));
@@ -86,6 +105,7 @@ function updateGameCourseUI(courseType) {
   const btnL2 = document.getElementById('btnGameCourseL2');
   const activeInfo = document.getElementById('activeCourseInfo');
 
+  const canAdmin = typeof hasAdminAccess === 'function' ? hasAdminAccess() : true;
   if (btnL1 && btnL2) {
     if (currentGameCourseType === 'L2') {
       btnL2.className = 'px-2.5 py-1 text-xs font-black rounded-md transition bg-indigo-600 text-white shadow';
@@ -94,6 +114,10 @@ function updateGameCourseUI(courseType) {
       btnL1.className = 'px-2.5 py-1 text-xs font-black rounded-md transition bg-indigo-600 text-white shadow';
       btnL2.className = 'px-2.5 py-1 text-xs font-bold rounded-md transition text-slate-400 hover:text-white';
     }
+    [btnL1, btnL2].forEach(b => {
+      b.disabled = !canAdmin;
+      if (!canAdmin) b.classList.add('opacity-40', 'cursor-not-allowed', 'pointer-events-none');
+    });
   }
   if (activeInfo) {
     activeInfo.textContent = (currentGameCourseType === 'L2')
@@ -108,6 +132,7 @@ function updateGameControlsUI(status) {
   const startIcon = document.getElementById('btnGameStartIcon');
   const startText = document.getElementById('btnGameStartText');
   const resetBtn = document.getElementById('btnGameReset');
+  const canAdmin = typeof hasAdminAccess === 'function' ? hasAdminAccess() : true;
 
   if (currentGameStatus === 'COUNTDOWN_30S' || currentGameStatus === 'RACING') {
     if (startBtn) {
@@ -126,15 +151,30 @@ function updateGameControlsUI(status) {
     if (startIcon) startIcon.className = 'fa-solid fa-play text-slate-950 text-xs';
     if (startText) startText.textContent = '게임 Start (30초 카운트)';
     if (resetBtn) {
-      resetBtn.disabled = false;
+      resetBtn.disabled = !canAdmin;
       resetBtn.className = 'px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-white border border-slate-700 rounded-md text-xs font-bold transition flex items-center space-x-1 active:scale-95 cursor-pointer whitespace-nowrap';
     }
   }
+
+  if (!canAdmin) {
+    if (startBtn) {
+      startBtn.disabled = true;
+      startBtn.classList.add('opacity-40', 'cursor-not-allowed', 'pointer-events-none');
+    }
+    if (resetBtn) {
+      resetBtn.disabled = true;
+      resetBtn.classList.add('opacity-40', 'cursor-not-allowed', 'pointer-events-none');
+    }
+  } else if (startBtn) {
+    startBtn.disabled = false;
+  }
+
   updateMarksDraggableState();
 }
 
 function setTrailMode(fullMode, syncToServer = true) {
   isFullTrailMode = !!fullMode;
+  const canAdmin = typeof hasAdminAccess === 'function' ? hasAdminAccess() : true;
 
   const gameLabel = document.getElementById('gameTrailLabel');
   const gameBtn = document.getElementById('gameTrailBtn');
@@ -143,12 +183,21 @@ function setTrailMode(fullMode, syncToServer = true) {
     gameBtn.className = isFullTrailMode
       ? 'px-2.5 py-1.5 bg-cyan-950 hover:bg-cyan-900 text-cyan-200 border border-cyan-700/80 rounded-md text-xs font-bold transition flex items-center space-x-1 whitespace-nowrap'
       : 'px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 rounded-md text-xs font-bold transition flex items-center space-x-1 whitespace-nowrap';
+    gameBtn.disabled = !canAdmin;
+    if (!canAdmin) gameBtn.classList.add('opacity-40', 'cursor-not-allowed', 'pointer-events-none');
   }
 
   const trailLabel = document.getElementById('trailToggleLabel');
   const trailIcon = document.getElementById('trailToggleIcon');
+  const trailBtn = document.getElementById('trailToggleBtn');
   if (trailLabel) trailLabel.textContent = isFullTrailMode ? '전체 항적 (ON)' : '200m 웨이크 (OFF)';
   if (trailIcon) trailIcon.className = isFullTrailMode ? 'fa-solid fa-toggle-on text-cyan-300' : 'fa-solid fa-toggle-off text-slate-400';
+  if (trailBtn) {
+    trailBtn.disabled = !canAdmin;
+    trailBtn.classList.toggle('opacity-40', !canAdmin);
+    trailBtn.classList.toggle('cursor-not-allowed', !canAdmin);
+    trailBtn.classList.toggle('pointer-events-none', !canAdmin);
+  }
 
   if (gameEngineState && Array.isArray(gameEngineState.players)) {
     gameEngineState.players.forEach(p => {
@@ -160,17 +209,21 @@ function setTrailMode(fullMode, syncToServer = true) {
     });
   }
 
-  if (syncToServer && isLocalAdmin) {
+  if (syncToServer && hasAdminAccess()) {
     fetch('/api/game/trail-mode', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAdminHeaders(),
       body: JSON.stringify({ isFullTrailMode })
+    }).then(async (r) => {
+      if (r.status === 403) {
+        handleAdminForbiddenResponse(await r.json().catch(() => ({})));
+      }
     }).catch(() => {});
   }
 }
 
 function toggleTrailMode() {
-  if (!isLocalAdmin) return;
+  if (!hasAdminAccess()) return;
   setTrailMode(!isFullTrailMode, true);
 }
 
@@ -278,6 +331,7 @@ renderLandHazardZones();
 setTrailMode(false, false);
 initLeaderboardResizer();
 applyAccessPermissions();
+fetchAdminStatus();
 renderPlayerJoinQr(getPlayerRemoteUrl());
 fetchTunnelDetails();
 

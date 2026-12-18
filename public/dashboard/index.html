@@ -39,6 +39,10 @@
           <i id="accessModeIcon" class="fa-solid fa-shield-halved mr-1 text-emerald-400"></i>
           <span id="accessModeText">운영자 모드</span>
         </span>
+        <button id="btnAdminAuth" type="button" onclick="handleAdminAuthButtonClick()" class="hidden text-[10px] font-black px-2 py-0.5 rounded bg-cyan-950/85 hover:bg-cyan-800/90 text-cyan-200 hover:text-white border border-cyan-500/70 whitespace-nowrap flex items-center gap-1 transition cursor-pointer shadow" title="원격 운영자 PIN(ADMIN_KEY) 인증">
+          <i id="btnAdminAuthIcon" class="fa-solid fa-key text-cyan-300"></i>
+          <span id="btnAdminAuthText">운영자 인증</span>
+        </button>
         <span id="gamePlayerCountBadge" class="text-xs font-extrabold px-2 py-0.5 rounded-md bg-slate-800 text-cyan-300 border border-slate-700 whitespace-nowrap">
           👥 참여자 0명
         </span>
@@ -955,6 +959,44 @@
           </div>
         </div>
       </div>
+    </div>
+  </div>
+
+  <!-- Remote Operator Auth Modal (ADMIN_KEY PIN) -->
+  <div id="adminAuthModal" onclick="closeAdminAuthModal()" class="hidden fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div onclick="event.stopPropagation()" class="w-full max-w-md border-2 border-cyan-500/60 rounded-2xl shadow-2xl overflow-hidden text-slate-100" style="background-color: rgba(15, 23, 42, 0.94);">
+      <div class="px-5 py-3.5 bg-slate-950/85 border-b border-slate-700/70 flex items-center justify-between gap-3">
+        <div class="flex items-center space-x-2.5">
+          <div class="w-8 h-8 rounded-xl bg-cyan-950 border border-cyan-500/60 flex items-center justify-center text-cyan-300 shadow">
+            <i class="fa-solid fa-key"></i>
+          </div>
+          <div>
+            <h2 class="text-sm font-black text-white">원격 운영자 인증 (ADMIN_KEY)</h2>
+            <p class="text-[11px] text-cyan-300 font-bold">Render / 외부 태블릿 대회 운영 잠금 해제</p>
+          </div>
+        </div>
+        <button type="button" onclick="closeAdminAuthModal()" class="w-7 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-600 flex items-center justify-center text-xs transition cursor-pointer" title="닫기">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+      <form onsubmit="submitAdminAuth(event)" class="p-5 space-y-4">
+        <p class="text-xs text-slate-300 leading-relaxed">
+          서버 환경변수에 설정된 <span class="font-mono font-bold text-cyan-300">ADMIN_KEY</span>(운영자 PIN)를 입력하면 원격에서도 경기 시작·정지·코스·풍속·항적·데모 모드를 제어할 수 있습니다. (현재 브라우저 탭 세션 동안 유지)
+        </p>
+        <div class="space-y-1.5">
+          <label for="adminKeyInput" class="block text-[11px] font-black text-slate-200 uppercase tracking-wider">운영자 PIN / 비밀번호</label>
+          <input id="adminKeyInput" type="password" autocomplete="off" placeholder="ADMIN_KEY 입력..." class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-600 focus:border-cyan-400 focus:outline-none text-sm font-mono text-white placeholder-slate-500 shadow-inner" />
+        </div>
+        <div id="adminAuthError" class="hidden px-3 py-2 rounded-xl bg-rose-950/80 border border-rose-500/70 text-xs font-bold text-rose-200"></div>
+        <div class="flex items-center justify-end gap-2 pt-1">
+          <button type="button" onclick="closeAdminAuthModal()" class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 text-xs font-bold transition cursor-pointer">
+            취소
+          </button>
+          <button type="submit" class="px-4 py-2 rounded-xl bg-gradient-to-r from-cyan-500 to-teal-500 hover:from-cyan-400 hover:to-teal-400 text-slate-950 text-xs font-black transition shadow-lg cursor-pointer">
+            인증 및 운영자 전환
+          </button>
+        </div>
+      </form>
     </div>
   </div>
 

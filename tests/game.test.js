@@ -171,7 +171,7 @@ async function testLiveGameServer() {
 
   const child = spawn(process.execPath, [path.join(ROOT_DIR, 'server.js')], {
     cwd: ROOT_DIR,
-    env: { ...process.env, PORT: String(port), ENABLE_TUNNEL: 'false', DATA_DIR: tmpDir },
+    env: { ...process.env, PORT: String(port), ENABLE_TUNNEL: 'false', DATA_DIR: tmpDir, ADMIN_KEY: '' },
     stdio: ['ignore', 'pipe', 'pipe']
   });
 
@@ -185,7 +185,19 @@ async function testLiveGameServer() {
     assert.strictEqual(h.json.app, 'yacht-race-game');
     assert.strictEqual(h.json.version, pkg.version);
 
-    // 2. Local admin guard rejects forwarded remote IP
+    // 2. Local admin guard rejects forwarded remote IP & /api/admin/status reports mode
+    const localAdminStatus = await httpRequest(port, 'GET', '/api/admin/status');
+    assert.strictEqual(localAdminStatus.status, 200);
+    assert.strictEqual(localAdminStatus.json.isLocal, true);
+    assert.strictEqual(localAdminStatus.json.isAdmin, true);
+    assert.strictEqual(localAdminStatus.json.adminKeyEnabled, false);
+
+    const remoteAdminStatus = await httpRequest(port, 'GET', '/api/admin/status', null, { 'x-forwarded-for': '8.8.8.8' });
+    assert.strictEqual(remoteAdminStatus.status, 200);
+    assert.strictEqual(remoteAdminStatus.json.isLocal, false);
+    assert.strictEqual(remoteAdminStatus.json.isAdmin, false);
+    assert.strictEqual(remoteAdminStatus.json.adminKeyEnabled, false);
+
     const remoteStart = await httpRequest(port, 'POST', '/api/game/start', {}, { 'x-forwarded-for': '8.8.8.8' });
     assert.strictEqual(remoteStart.status, 403);
 
@@ -280,6 +292,126 @@ async function testLiveGameServer() {
     assert.strictEqual(demoStop.json.state.players.length, 0);
 
     console.log(`✓ Live Game Server HTTP + WS + Demo API (v${pkg.version}, ${assetUrls.size} assets) verified`);
+  } finally {
+    if (!child.killed) {
+      child.kill('SIGTERM');
+      await new Promise(resolve => {
+        const t = setTimeout(() => { try { child.kill('SIGKILL'); } catch (_) {} resolve(); }, 2000);
+        child.once('exit', () => { clearTimeout(t); resolve(); });
+      });
+    }
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+}
+
+async function testAdminKeyAuthServer() {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yrg-auth-'));
+  const port = await getFreePort();
+  const ADMIN_SECRET = 'swlc-2026-pin';
+  const remoteHeaders = { 'x-forwarded-for': '8.8.8.8' };
+
+  const child = spawn(process.execPath, [path.join(ROOT_DIR, 'server.js')], {
+    cwd: ROOT_DIR,
+    env: { ...process.env, PORT: String(port), ENABLE_TUNNEL: 'false', DATA_DIR: tmpDir, ADMIN_KEY: ADMIN_SECRET },
+    stdio: ['ignore', 'pipe', 'pipe']
+  });
+
+  try {
+    await waitFor(async () => {
+      try { return (await httpRequest(port, 'GET', '/health')).status === 200; } catch (_) { return false; }
+    }, 8000, 100);
+
+    // 1. Localhost works identically with zero PIN required even when ADMIN_KEY is configured
+    const localSt = await httpRequest(port, 'GET', '/api/admin/status');
+    assert.strictEqual(localSt.status, 200);
+    assert.strictEqual(localSt.json.isLocal, true);
+    assert.strictEqual(localSt.json.isAdmin, true);
+    assert.strictEqual(localSt.json.adminKeyEnabled, true);
+
+    const localWind = await httpRequest(port, 'POST', '/api/game/wind', { speedKnots: 15 });
+    assert.strictEqual(localWind.status, 200);
+    assert.strictEqual(localWind.json.speedKnots, 15);
+
+    // 2. Remote request without key is blocked
+    const remNoKeySt = await httpRequest(port, 'GET', '/api/admin/status', null, remoteHeaders);
+    assert.strictEqual(remNoKeySt.status, 200);
+    assert.strictEqual(remNoKeySt.json.isLocal, false);
+    assert.strictEqual(remNoKeySt.json.isAdmin, false);
+    assert.strictEqual(remNoKeySt.json.adminKeyEnabled, true);
+
+    const remStartNoKey = await httpRequest(port, 'POST', '/api/game/start', {}, remoteHeaders);
+    assert.strictEqual(remStartNoKey.status, 403);
+    assert.strictEqual(remStartNoKey.json.adminKeyEnabled, true);
+
+    // 3. Remote request with wrong key fails verification and stays blocked
+    const remVerifyWrong = await httpRequest(port, 'POST', '/api/admin/verify', { adminKey: 'wrong-key' }, remoteHeaders);
+    assert.strictEqual(remVerifyWrong.status, 403);
+    assert.strictEqual(remVerifyWrong.json.isAdmin, false);
+
+    const remStartWrong = await httpRequest(port, 'POST', '/api/game/start', {}, { ...remoteHeaders, 'x-admin-key': 'wrong-key' });
+    assert.strictEqual(remStartWrong.status, 403);
+
+    // 4. Remote request with valid ADMIN_KEY passes verify, status, and all admin routes
+    const remVerifyOk = await httpRequest(port, 'POST', '/api/admin/verify', { adminKey: ADMIN_SECRET }, remoteHeaders);
+    assert.strictEqual(remVerifyOk.status, 200);
+    assert.strictEqual(remVerifyOk.json.isAdmin, true);
+
+    const remAuthHeaders = { ...remoteHeaders, 'x-admin-key': ADMIN_SECRET };
+    const remOkSt = await httpRequest(port, 'GET', '/api/admin/status', null, remAuthHeaders);
+    assert.strictEqual(remOkSt.status, 200);
+    assert.strictEqual(remOkSt.json.isLocal, false);
+    assert.strictEqual(remOkSt.json.isAdmin, true);
+
+    const remWind = await httpRequest(port, 'POST', '/api/game/wind', { speedKnots: 12 }, remAuthHeaders);
+    assert.strictEqual(remWind.status, 200);
+    assert.strictEqual(remWind.json.speedKnots, 12);
+
+    const remCourse = await httpRequest(port, 'POST', '/api/game/course', { courseType: 'L2' }, remAuthHeaders);
+    assert.strictEqual(remCourse.status, 200);
+    assert.strictEqual(remCourse.json.courseType, 'L2');
+
+    const remDemoStart = await httpRequest(port, 'POST', '/api/game/demo/start', { countdownSeconds: 6 }, remAuthHeaders);
+    assert.strictEqual(remDemoStart.status, 200);
+    assert.strictEqual(remDemoStart.json.isDemoMode, true);
+
+    const remDemoStop = await httpRequest(port, 'POST', '/api/game/demo/stop', {}, remAuthHeaders);
+    assert.strictEqual(remDemoStop.status, 200);
+    assert.strictEqual(remDemoStop.json.isDemoMode, false);
+
+    // 5. Remote WebSocket ADMIN_AUTH handshake & admin command authorization
+    const { ws, messages } = await connectWs(port, remoteHeaders);
+    try {
+      await waitFor(() => messages.find(m => m.type === 'GAME_STATE_UPDATE'), 3000, 50);
+
+      // Unauthenticated WS GAME_START -> ERROR
+      messages.length = 0;
+      ws.send(JSON.stringify({ type: 'GAME_START' }));
+      const errMsg = await waitFor(() => messages.find(m => m.type === 'ERROR'), 3000, 50);
+      assert.ok(errMsg.message);
+
+      // Wrong key ADMIN_AUTH -> isAdmin: false
+      messages.length = 0;
+      ws.send(JSON.stringify({ type: 'ADMIN_AUTH', adminKey: 'bad' }));
+      const badAuthRes = await waitFor(() => messages.find(m => m.type === 'ADMIN_AUTH_RESULT'), 3000, 50);
+      assert.strictEqual(badAuthRes.data.isAdmin, false);
+
+      // Valid key ADMIN_AUTH -> isAdmin: true
+      messages.length = 0;
+      ws.send(JSON.stringify({ type: 'ADMIN_AUTH', adminKey: ADMIN_SECRET }));
+      const okAuthRes = await waitFor(() => messages.find(m => m.type === 'ADMIN_AUTH_RESULT'), 3000, 50);
+      assert.strictEqual(okAuthRes.data.isAdmin, true);
+
+      // Authenticated WS GAME_START -> COUNTDOWN_30S, then GAME_STOP -> STOPPED
+      ws.send(JSON.stringify({ type: 'GAME_START' }));
+      await waitFor(async () => (await httpRequest(port, 'GET', '/health')).json.gameStatus === 'COUNTDOWN_30S', 3000, 50);
+
+      ws.send(JSON.stringify({ type: 'GAME_STOP' }));
+      await waitFor(async () => (await httpRequest(port, 'GET', '/health')).json.gameStatus === 'STOPPED', 3000, 50);
+    } finally {
+      ws.close();
+    }
+
+    console.log('✓ ADMIN_KEY remote operator REST + WebSocket auth (and localhost zero-PIN parity) verified');
   } finally {
     if (!child.killed) {
       child.kill('SIGTERM');
@@ -1197,6 +1329,21 @@ function testDashboardAndRemoteHygiene() {
     'Dashboard must include Demo Mode button, 1:1 Remote overlay over QR box, clean 리모콘호/데모1호/데모2호 names without tier labels, and faded/dashed colored AI rival rendering'
   );
 
+  assert.ok(
+    dashHtml.includes('id="btnAdminAuth"') &&
+    dashHtml.includes('id="adminAuthModal"') &&
+    dashHtml.includes('id="adminKeyInput"') &&
+    combinedJs.includes('hasAdminAccess') &&
+    combinedJs.includes('getAdminHeaders') &&
+    combinedJs.includes('fetchAdminStatus') &&
+    combinedJs.includes('openAdminAuthModal') &&
+    combinedJs.includes('closeAdminAuthModal') &&
+    combinedJs.includes('submitAdminAuth') &&
+    combinedJs.includes('clearAdminAuth') &&
+    combinedJs.includes('handleAdminAuthButtonClick'),
+    'Dashboard must include remote ADMIN_KEY PIN modal and access helper functions'
+  );
+
   for (const m of dashHtml.matchAll(/\bon(?:click|change|input|submit)=["']([^"']+)["']/gi)) {
     for (const c of m[1].matchAll(/(?<!\.)\b([a-zA-Z_$][a-zA-Z0-9_$]*)\s*\(/g)) {
       const fn = c[1];
@@ -1240,6 +1387,7 @@ async function run() {
   await testDemoModeEndToEndL1Race();
   await testDemoMarkTouchRecovery();
   await testLiveGameServer();
+  await testAdminKeyAuthServer();
   testDashboardAndRemoteHygiene();
   console.log('\n>>> ALL YACHT_RACE_GAME VERIFICATION TESTS PASSED (100%)! <<<\n');
 }

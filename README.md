@@ -1,6 +1,6 @@
 # ⛵ 서울수상레포츠센터 멀티플레이어 요트 레이스 게임 (Yacht Race Game)
 
-> **v0.1.6 · J/80 세일링 물리 엔진 × World Sailing RRS 판정 × 모바일 QR 리모콘 × 자동 데모 모드**  
+> **v0.1.7 · J/80 세일링 물리 엔진 × World Sailing RRS 판정 × 모바일 QR 리모콘 × 자동 데모 모드**  
 > 한강 난지 특설 수역(가양대교 ↔ 월드컵대교)에서 스마트폰을 실제 요트 조종기(`/remote`)로 삼아 실시간 멀티플레이어 요트 레이스를 즐길 수 있는 독립형 Node.js 게임 플랫폼입니다.
 
 ---
@@ -88,9 +88,12 @@ npm start                     # 개발 자동 재시작: npm run dev
 | `PORT` | `3000` | HTTP 및 WebSocket 서버 포트 |
 | `ENABLE_TUNNEL` | `true` | Cloudflare Quick Tunnel 자동 실행 여부 (`false` 시 LAN/로컬 전용) |
 | `DATA_DIR` | `./data` | 부표 좌표(`custom_marks.json`) 등 데이터 저장 경로 |
+| `ADMIN_KEY` | *(비어 있음)* | 선택형 원격 운영자 PIN/비밀번호 (미설정 시 `localhost` 전용, 설정 시 외부 대시보드에서도 PIN 인증 후 운영 제어 가능. `localhost` PC는 설정 여부와 무관하게 인증 생략) |
 
 ### 운영 보안 모델
-- **로컬호스트(`localhost` / `127.0.0.1`) 전용 권한**: 경기 시작/정지/리셋, 코스 변경(L1/L2), 풍속 조절, 항적 모드, 한강버스 수동 스폰, 부표 위치 이동, 데모 모드 시작/종료는 서버 PC(루프백 + 프록시 헤더 없음 검증)에서만 허용되며 외부 터널 접속 시 `403 FORBIDDEN`이 반환됩니다.
+- **로컬호스트(`localhost` / `127.0.0.1`) 자동 운영자 권한 (기존과 100% 동일)**: 서버가 실행 중인 현장 PC에서 접속할 때는 `ADMIN_KEY` 설정 여부와 관계없이 별도 로그인·PIN 입력 없이 즉시 모든 운영 기능을 사용할 수 있습니다.
+- **선택형 원격 운영자 인증 (`ADMIN_KEY`)**: 서버 환경변수에 `ADMIN_KEY`를 설정하면, Render.com 등 외부 호스팅 환경이나 원격 태블릿 대시보드 상단에 **`🔑 운영자 인증`** 버튼이 표시됩니다. 운영자 PIN을 입력하면 서버가 상수 시간 비교(`crypto.timingSafeEqual`)로 검증한 뒤 HTTP 헤더(`x-admin-key`)와 WebSocket(`ADMIN_AUTH`) 세션을 잠금 해제합니다(현재 브라우저 탭 `sessionStorage` 유지).
+- **미인증 외부 접속 차단**: `ADMIN_KEY`가 없거나 일치하지 않는 외부 접속자의 경기 시작/정지/리셋, 코스 변경(L1/L2), 풍속 조절, 항적 모드, 한강버스 수동 스폰, 부표 위치 이동, 데모 모드 시작/종료 요청은 모두 `403 FORBIDDEN`으로 차단됩니다.
 - **원격 플레이어 권한**: 모바일 리모콘 접속자는 본인이 입장한 `playerId`에 대한 조종(`GAME_CONTROL`) 및 퇴장(`GAME_LEAVE`)만 수행할 수 있습니다.
 
 ---
@@ -106,8 +109,12 @@ npm start                     # 개발 자동 재시작: npm run dev
    - **Environment**: `Node`
    - **Build Command**: `npm install`
    - **Start Command**: `node server.js`
-   - **Environment Variable**: `ENABLE_TUNNEL=false` (Render가 자체 HTTPS/WSS 도메인 제공)
-3. 참고: Render 등 외부 호스팅 환경에서는 관리자 API가 루프백(`localhost`) 요청만 허용하므로, 대회 현장 운영(시작/코스/데모 제어)은 현장 PC 로컬 실행을 권장합니다.
+   - **Environment Variables**:
+     - `ENABLE_TUNNEL=false` (Render가 자체 HTTPS/WSS 도메인 제공)
+     - `ADMIN_KEY=<원하는_운영자_PIN>` *(권장 — 설정 시 Render 대시보드 상단에 `🔑 운영자 인증` 버튼이 활성화되어 원격에서도 시작/정지/코스/풍속/데모 제어 가능)*
+3. **운영 방법**:
+   - 일반 관람객이나 QR로 입장한 선수는 `ADMIN_KEY`를 모르므로 관전/리모콘 조종만 가능합니다.
+   - 대회 운영자는 Render 대시보드(`/dashboard`) 좌측 상단의 **`🔑 운영자 인증`** 버튼을 눌러 설정한 `ADMIN_KEY`를 한 번만 입력하면 현장 PC와 동일하게 대회를 운영할 수 있습니다. (`ADMIN_KEY`를 비워두면 Render는 완전 관람 전용으로 동작하며, 대회 현장 운영은 현장 PC 로컬 실행을 권장합니다.)
 
 ---
 
@@ -159,23 +166,25 @@ Yacht_Race_Game/
 | :--- | :---: | :--- |
 | `GET /health` | 공개 | 서버 버전, 게임 상태, 코스, 접속 요트 수 조회 |
 | `GET /api/tunnel` | 공개 | 터널/LAN 접속 URL 및 QR 대상 주소 조회 |
+| `GET /api/admin/status` | 공개 | 현재 접속자의 로컬/운영자 인증 상태 및 `ADMIN_KEY` 활성화 여부 조회 |
+| `POST /api/admin/verify` | 공개 | 원격 운영자 PIN(`{ adminKey }`) 상수 시간 검증 |
 | `GET /api/game/state` | 공개 | 전체 게임 상태 스냅샷 조회 |
 | `GET /api/game/briefing` | 공개 | 사후 요트별 코치 브리핑 조회 |
 | `GET /api/marks` | 공개 | 부표 좌표(`rc`, `pin`, `mark1`, `mark2`, `mark4`) 및 바람 조회 |
 | `GET /api/game/trail-mode` | 공개 | 항적 전체 표시 모드 여부 조회 |
 | `POST /api/game/join` | 공개 | 플레이어 입장 (`{ playerId, name }`) |
 | `POST /api/game/control` | 공개 | 요트 조종 입력 (`{ playerId, controls }`) |
-| `POST /api/game/start` / `stop` / `reset` | 로컬 전용 | 카운트다운 시작, 정지, 대기 리셋 |
-| `POST /api/game/demo/start` / `stop` | 로컬 전용 | 무한 데모 모드 시작 / 종료 |
-| `POST /api/game/course` | 로컬 전용 | 코스 변경 (`L1` / `L2`) |
-| `POST /api/game/wind` | 로컬 전용 | 풍속 설정 (`{ speedKnots }`) |
-| `POST /api/game/trail-mode` | 로컬 전용 | 전체 항적 토글 (`{ isFullTrailMode }`) |
-| `POST /api/game/spawn-bus` | 로컬 전용 | 한강버스 수동 스폰 |
-| `POST /api/marks` | 로컬 전용 | 대기 상태에서 마크 좌표 이동 |
+| `POST /api/game/start` / `stop` / `reset` | 운영자 (로컬 / ADMIN_KEY) | 카운트다운 시작, 정지, 대기 리셋 |
+| `POST /api/game/demo/start` / `stop` | 운영자 (로컬 / ADMIN_KEY) | 무한 데모 모드 시작 / 종료 |
+| `POST /api/game/course` | 운영자 (로컬 / ADMIN_KEY) | 코스 변경 (`L1` / `L2`) |
+| `POST /api/game/wind` | 운영자 (로컬 / ADMIN_KEY) | 풍속 설정 (`{ speedKnots }`) |
+| `POST /api/game/trail-mode` | 운영자 (로컬 / ADMIN_KEY) | 전체 항적 토글 (`{ isFullTrailMode }`) |
+| `POST /api/game/spawn-bus` | 운영자 (로컬 / ADMIN_KEY) | 한강버스 수동 스폰 |
+| `POST /api/marks` | 운영자 (로컬 / ADMIN_KEY) | 대기 상태에서 마크 좌표 이동 |
 
 ### 주요 WebSocket 메시지
-- **서버 → 클라이언트**: `TUNNEL_STATUS`, `GAME_STATE_UPDATE`, `GAME_TICK_DELTA` / `GAME_COUNTDOWN_SYNC`, `GAME_LEG_ADVANCE`, `GAME_FINISH_EVENT`, `GAME_ALL_FINISHED`, `GAME_PENALTY_ALERT`, `GAME_PENALTY_CLEARED`, `BUS_PENALTY_EVENT`, `MARKS_UPDATED`, `TRAIL_MODE_UPDATE`
-- **클라이언트 → 서버**: `GAME_JOIN`, `GAME_CONTROL`, `GAME_LEAVE`, (로컬 전용: `GAME_START`, `GAME_STOP`, `GAME_RESET`, `SET_COURSE_TYPE` / `GAME_SET_COURSE`, `SET_TRAIL_MODE`)
+- **서버 → 클라이언트**: `TUNNEL_STATUS`, `ADMIN_AUTH_RESULT`, `GAME_STATE_UPDATE`, `GAME_TICK_DELTA` / `GAME_COUNTDOWN_SYNC`, `GAME_LEG_ADVANCE`, `GAME_FINISH_EVENT`, `GAME_ALL_FINISHED`, `GAME_PENALTY_ALERT`, `GAME_PENALTY_CLEARED`, `BUS_PENALTY_EVENT`, `MARKS_UPDATED`, `TRAIL_MODE_UPDATE`
+- **클라이언트 → 서버**: `GAME_JOIN`, `GAME_CONTROL`, `GAME_LEAVE`, `ADMIN_AUTH`, `ADMIN_LOGOUT`, (운영자 전용: `GAME_START`, `GAME_STOP`, `GAME_RESET`, `SET_COURSE_TYPE` / `GAME_SET_COURSE`, `SET_TRAIL_MODE`)
 
 ---
 
@@ -205,3 +214,4 @@ npm run bump
 | **v0.1.3 ~ v0.1.4** | `리모콘호`/`데모1호`/`데모2호` 명칭 통일 및 등급 표기 제거, 이상적 레이라인 최적화, 데모 1·2호 반투명 선명 색상(`#ff007f`, `#ffaa00`) 적용 |
 | **v0.1.5** | 엄격한 좌현 마크 회항 판정, 마크 터치 후 360° 복귀·완주, 2마크 통과 후 제네이커 전개, 전원 10분 이내 완주 |
 | **v0.1.6** | `hasPassedStart` WebSocket 직렬화 보완 및 스타트·피니시 외 전 구간 Gate 통과 금지/우회 강화 |
+| **v0.1.7** | Render·원격 태블릿 운영을 위한 선택형 `ADMIN_KEY` 운영자 PIN 인증 추가 (`localhost` 무인증 운영 100% 유지) |

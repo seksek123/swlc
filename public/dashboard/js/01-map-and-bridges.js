@@ -82,7 +82,7 @@ function recomputeWindVectors() {
 }
 
 function cycleWindSpeed() {
-  if (!isLocalAdmin) return;
+  if (typeof hasAdminAccess === 'function' ? !hasAdminAccess() : false) return;
   const speeds = [6.0, 9.0, 12.0, 15.0, 18.0, 21.0, 25.0];
   const curIdx = speeds.findIndex(s => Math.abs(s - BASE_WIND_SPEED) < 1.0);
   const nextSpeed = speeds[(curIdx + 1) % speeds.length];
@@ -92,8 +92,12 @@ function cycleWindSpeed() {
 
   fetch('/api/game/wind', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: typeof getAdminHeaders === 'function' ? getAdminHeaders() : { 'Content-Type': 'application/json' },
     body: JSON.stringify({ speedKnots: nextSpeed })
+  }).then(async (r) => {
+    if (r.status === 403 && typeof handleAdminForbiddenResponse === 'function') {
+      handleAdminForbiddenResponse(await r.json().catch(() => ({})));
+    }
   }).catch(() => {});
 }
 
@@ -343,7 +347,7 @@ let courseGuidePolyline = null;
 let landHazardLayers = [];
 
 function isMarkDraggable() {
-  if (typeof isLocalAdmin !== 'undefined' && !isLocalAdmin) return false;
+  if (typeof hasAdminAccess === 'function' && !hasAdminAccess()) return false;
   if (typeof currentGameStatus !== 'undefined' && (currentGameStatus === 'COUNTDOWN_30S' || currentGameStatus === 'RACING')) return false;
   return true;
 }
@@ -366,7 +370,7 @@ function updateMarksDraggableState() {
         containerDiv.classList.toggle('cursor-default', !canDrag);
         containerDiv.title = canDrag
           ? `마우스로 드래그하여 ${markTitle} 위치를 이동할 수 있습니다`
-          : `${markTitle} (대기/정지 상태의 로컬 PC에서만 이동 가능)`;
+          : `${markTitle} (대기/정지 상태의 운영자 모드에서만 이동 가능)`;
       }
     }
   });
@@ -408,8 +412,12 @@ function updateFixedMark(id, lat, lon, title, color) {
       drawGameCourseGuideLine();
       fetch('/api/marks', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: typeof getAdminHeaders === 'function' ? getAdminHeaders() : { 'Content-Type': 'application/json' },
         body: JSON.stringify({ markKey: id, lat: pos.lat, lon: pos.lng })
+      }).then(async (r) => {
+        if (r.status === 403 && typeof handleAdminForbiddenResponse === 'function') {
+          handleAdminForbiddenResponse(await r.json().catch(() => ({})));
+        }
       }).catch(() => {});
     });
     markMarkers[id] = marker;

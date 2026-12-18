@@ -1,12 +1,18 @@
 // ----------------------------------------------------
 // 3. Access Permissions, Player Join QR, Collapsible Panels & WebSocket
 // ----------------------------------------------------
-const isLocalAdmin = (
+const ADMIN_KEY_STORAGE = 'yrg_admin_key';
+const isLocalHostClient = (
   window.location.hostname === 'localhost' ||
   window.location.hostname === '127.0.0.1' ||
   window.location.hostname === '::1' ||
   window.location.hostname === ''
 );
+let isLocalServerAdmin = isLocalHostClient;
+let isAdminKeyEnabled = false;
+let isRemoteAdminUnlocked = false;
+let storedAdminKey = '';
+try { storedAdminKey = sessionStorage.getItem(ADMIN_KEY_STORAGE) || ''; } catch (_) {}
 
 let ws = null;
 let currentTunnelInfo = { active: false, status: 'STARTING', tunnelUrl: null, remoteUrl: null, lanRemoteUrl: null };
@@ -18,27 +24,216 @@ let isWindHudCollapsed = false;
 let isQrHubCollapsed = false;
 let customLeaderboardHeight = null;
 
+function hasAdminAccess() {
+  return isLocalServerAdmin || isRemoteAdminUnlocked;
+}
+
+function getAdminHeaders(extra) {
+  const headers = Object.assign({ 'Content-Type': 'application/json' }, extra || {});
+  if (storedAdminKey) {
+    headers['x-admin-key'] = storedAdminKey;
+  }
+  return headers;
+}
+
+function syncWsAdminAuth() {
+  if (!ws || ws.readyState !== WebSocket.OPEN) return;
+  if (!isLocalServerAdmin && storedAdminKey) {
+    ws.send(JSON.stringify({ type: 'ADMIN_AUTH', adminKey: storedAdminKey }));
+  } else if (!isLocalServerAdmin && !storedAdminKey) {
+    ws.send(JSON.stringify({ type: 'ADMIN_LOGOUT' }));
+  }
+}
+
+function handleAdminForbiddenResponse(data) {
+  if (isLocalServerAdmin) return;
+  storedAdminKey = '';
+  try { sessionStorage.removeItem(ADMIN_KEY_STORAGE); } catch (_) {}
+  isRemoteAdminUnlocked = false;
+  if (data && typeof data.adminKeyEnabled === 'boolean') {
+    isAdminKeyEnabled = data.adminKeyEnabled;
+  }
+  applyAccessPermissions();
+  if (isAdminKeyEnabled) {
+    openAdminAuthModal('운영자 PIN(ADMIN_KEY) 인증이 필요합니다.');
+  }
+}
+
+async function fetchAdminStatus() {
+  try {
+    const res = await fetch('/api/admin/status', {
+      headers: storedAdminKey ? { 'x-admin-key': storedAdminKey } : {}
+    });
+    const data = await res.json();
+    if (!data || !data.success) return;
+    isLocalServerAdmin = !!data.isLocal;
+    isAdminKeyEnabled = !!data.adminKeyEnabled;
+    isRemoteAdminUnlocked = !isLocalServerAdmin && !!data.isAdmin;
+    if (!isLocalServerAdmin && storedAdminKey && !data.isAdmin) {
+      storedAdminKey = '';
+      try { sessionStorage.removeItem(ADMIN_KEY_STORAGE); } catch (_) {}
+    }
+    applyAccessPermissions();
+    if (typeof updateGameControlsUI === 'function' && typeof currentGameStatus !== 'undefined') {
+      updateGameControlsUI(currentGameStatus);
+    }
+    if (typeof updateMarksDraggableState === 'function') {
+      updateMarksDraggableState();
+    }
+    syncWsAdminAuth();
+  } catch (_) {}
+}
+
 function applyAccessPermissions() {
   const modeBadge = document.getElementById('accessModeBadge');
   const modeIcon = document.getElementById('accessModeIcon');
   const modeText = document.getElementById('accessModeText');
+  const authBtn = document.getElementById('btnAdminAuth');
+  const authIcon = document.getElementById('btnAdminAuthIcon');
+  const authText = document.getElementById('btnAdminAuthText');
+  const canAdmin = hasAdminAccess();
 
-  if (!isLocalAdmin) {
-    if (modeBadge) modeBadge.className = 'text-[10px] font-black px-2 py-0.5 rounded bg-amber-950/80 text-amber-300 border border-amber-600/70 whitespace-nowrap flex items-center shadow';
-    if (modeIcon) modeIcon.className = 'fa-solid fa-eye mr-1 text-amber-400';
-    if (modeText) modeText.textContent = '관전 모드 (원격)';
-
-    ['btnGameStart', 'btnGameReset', 'btnGameCourseL1', 'btnGameCourseL2', 'gameTrailBtn', 'trailToggleBtn', 'windAdjustBtn'].forEach(id => {
-      const btn = document.getElementById(id);
-      if (btn) {
-        btn.disabled = true;
-        btn.classList.add('opacity-40', 'cursor-not-allowed', 'pointer-events-none');
-      }
-    });
-  } else {
+  if (isLocalServerAdmin) {
     if (modeBadge) modeBadge.className = 'text-[10px] font-black px-2 py-0.5 rounded bg-emerald-950/80 text-emerald-300 border border-emerald-600/70 whitespace-nowrap flex items-center shadow';
     if (modeIcon) modeIcon.className = 'fa-solid fa-shield-halved mr-1 text-emerald-400';
     if (modeText) modeText.textContent = '운영자 모드';
+    if (authBtn) authBtn.classList.add('hidden');
+  } else if (isRemoteAdminUnlocked) {
+    if (modeBadge) modeBadge.className = 'text-[10px] font-black px-2 py-0.5 rounded bg-emerald-950/80 text-emerald-300 border border-emerald-600/70 whitespace-nowrap flex items-center shadow';
+    if (modeIcon) modeIcon.className = 'fa-solid fa-shield-halved mr-1 text-emerald-400';
+    if (modeText) modeText.textContent = '운영자 모드 (원격)';
+    if (authBtn) {
+      authBtn.classList.remove('hidden');
+      authBtn.className = 'text-[10px] font-black px-2 py-0.5 rounded bg-slate-800/90 hover:bg-slate-700 text-amber-200 hover:text-white border border-amber-500/60 whitespace-nowrap flex items-center gap-1 transition cursor-pointer shadow';
+      authBtn.title = '원격 운영자 인증 해제';
+    }
+    if (authIcon) authIcon.className = 'fa-solid fa-unlock text-amber-300';
+    if (authText) authText.textContent = '인증 해제';
+  } else {
+    if (modeBadge) modeBadge.className = 'text-[10px] font-black px-2 py-0.5 rounded bg-amber-950/80 text-amber-300 border border-amber-600/70 whitespace-nowrap flex items-center shadow';
+    if (modeIcon) modeIcon.className = 'fa-solid fa-eye mr-1 text-amber-400';
+    if (modeText) modeText.textContent = '관전 모드 (원격)';
+    if (authBtn) {
+      if (isAdminKeyEnabled) {
+        authBtn.classList.remove('hidden');
+        authBtn.className = 'text-[10px] font-black px-2 py-0.5 rounded bg-cyan-950/85 hover:bg-cyan-800/90 text-cyan-200 hover:text-white border border-cyan-500/70 whitespace-nowrap flex items-center gap-1 transition cursor-pointer shadow';
+        authBtn.title = '원격 운영자 PIN(ADMIN_KEY) 인증';
+        if (authIcon) authIcon.className = 'fa-solid fa-key text-cyan-300';
+        if (authText) authText.textContent = '운영자 인증';
+      } else {
+        authBtn.classList.add('hidden');
+      }
+    }
+  }
+
+  ['btnGameStart', 'btnGameReset', 'btnGameCourseL1', 'btnGameCourseL2', 'gameTrailBtn', 'trailToggleBtn', 'windAdjustBtn', 'windAdjustPill', 'btnDemoMode'].forEach(id => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    if (!canAdmin) {
+      if ('disabled' in el) el.disabled = true;
+      el.classList.add('opacity-40', 'cursor-not-allowed', 'pointer-events-none');
+    } else {
+      if ('disabled' in el) el.disabled = false;
+      el.classList.remove('opacity-40', 'cursor-not-allowed', 'pointer-events-none');
+    }
+  });
+
+  if (canAdmin && typeof updateGameControlsUI === 'function' && typeof currentGameStatus !== 'undefined') {
+    updateGameControlsUI(currentGameStatus);
+  }
+  if (typeof updateMarksDraggableState === 'function') {
+    updateMarksDraggableState();
+  }
+}
+
+function handleAdminAuthButtonClick() {
+  if (isRemoteAdminUnlocked) {
+    clearAdminAuth();
+  } else {
+    openAdminAuthModal();
+  }
+}
+
+function openAdminAuthModal(errorMessage) {
+  const modal = document.getElementById('adminAuthModal');
+  const input = document.getElementById('adminKeyInput');
+  const errEl = document.getElementById('adminAuthError');
+  if (modal) modal.classList.remove('hidden');
+  if (input) {
+    input.value = '';
+    setTimeout(() => { try { input.focus(); } catch (_) {} }, 30);
+  }
+  if (errEl) {
+    if (errorMessage) {
+      errEl.textContent = errorMessage;
+      errEl.classList.remove('hidden');
+    } else {
+      errEl.textContent = '';
+      errEl.classList.add('hidden');
+    }
+  }
+}
+
+function closeAdminAuthModal() {
+  const modal = document.getElementById('adminAuthModal');
+  const errEl = document.getElementById('adminAuthError');
+  if (modal) modal.classList.add('hidden');
+  if (errEl) {
+    errEl.textContent = '';
+    errEl.classList.add('hidden');
+  }
+}
+
+function clearAdminAuth() {
+  storedAdminKey = '';
+  try { sessionStorage.removeItem(ADMIN_KEY_STORAGE); } catch (_) {}
+  isRemoteAdminUnlocked = false;
+  syncWsAdminAuth();
+  applyAccessPermissions();
+  closeAdminAuthModal();
+}
+
+async function submitAdminAuth(event) {
+  if (event && event.preventDefault) event.preventDefault();
+  const input = document.getElementById('adminKeyInput');
+  const errEl = document.getElementById('adminAuthError');
+  const candidate = input ? input.value.trim() : '';
+  if (!candidate) {
+    if (errEl) {
+      errEl.textContent = '운영자 PIN(ADMIN_KEY)을 입력해주세요.';
+      errEl.classList.remove('hidden');
+    }
+    if (input) input.focus();
+    return;
+  }
+
+  try {
+    const res = await fetch('/api/admin/verify', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ adminKey: candidate })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data && data.isAdmin) {
+      storedAdminKey = candidate;
+      try { sessionStorage.setItem(ADMIN_KEY_STORAGE, candidate); } catch (_) {}
+      isRemoteAdminUnlocked = !isLocalServerAdmin;
+      isAdminKeyEnabled = true;
+      closeAdminAuthModal();
+      applyAccessPermissions();
+      syncWsAdminAuth();
+    } else {
+      if (errEl) {
+        errEl.textContent = (data && data.message) ? data.message : '운영자 PIN(ADMIN_KEY)이 올바르지 않습니다.';
+        errEl.classList.remove('hidden');
+      }
+      if (input) input.select();
+    }
+  } catch (_) {
+    if (errEl) {
+      errEl.textContent = '서버 인증 요청 중 네트워크 오류가 발생했습니다.';
+      errEl.classList.remove('hidden');
+    }
   }
 }
 
@@ -377,10 +572,24 @@ function connect() {
   const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
   ws = new WebSocket(`${protocol}//${location.host}`);
 
+  ws.onopen = () => {
+    syncWsAdminAuth();
+  };
+
   ws.onmessage = (event) => {
     try {
       const msg = JSON.parse(event.data);
-      if (msg.type === 'TUNNEL_STATUS' && msg.data) {
+      if (msg.type === 'ADMIN_AUTH_RESULT' && msg.data) {
+        isLocalServerAdmin = !!msg.data.isLocal;
+        if (!isLocalServerAdmin) {
+          isRemoteAdminUnlocked = !!msg.data.isAdmin;
+          if (!isRemoteAdminUnlocked && msg.data.error === 'INVALID_ADMIN_KEY') {
+            storedAdminKey = '';
+            try { sessionStorage.removeItem(ADMIN_KEY_STORAGE); } catch (_) {}
+          }
+          applyAccessPermissions();
+        }
+      } else if (msg.type === 'TUNNEL_STATUS' && msg.data) {
         updateTunnelUI(msg.data);
       } else if (msg.type === 'TICK_1HZ' && msg.game) {
         handleGameStateUpdate(msg.game);

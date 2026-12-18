@@ -57,6 +57,7 @@ function setDemoUiVisibility(active) {
       qrCard.classList.remove('absolute', 'inset-0', 'opacity-15', 'pointer-events-none', 'overflow-hidden');
     }
   }
+  const canAdmin = typeof hasAdminAccess === 'function' ? hasAdminAccess() : true;
   if (btn && btnLabel) {
     if (active) {
       btn.className = 'px-2.5 py-1 bg-cyan-600 hover:bg-cyan-500 text-white border border-cyan-300 rounded-md text-xs font-black transition flex items-center space-x-1 whitespace-nowrap shadow-[0_0_14px_rgba(34,211,238,0.55)]';
@@ -65,6 +66,8 @@ function setDemoUiVisibility(active) {
       btn.className = 'px-2.5 py-1 bg-cyan-950/85 hover:bg-cyan-800/90 text-cyan-200 hover:text-white border border-cyan-400/70 rounded-md text-xs font-bold transition flex items-center space-x-1 whitespace-nowrap shadow-sm';
       btnLabel.textContent = '데모모드';
     }
+    btn.disabled = !canAdmin;
+    if (!canAdmin) btn.classList.add('opacity-40', 'cursor-not-allowed', 'pointer-events-none');
   }
 
   if (active) {
@@ -79,6 +82,12 @@ function setDemoUiVisibility(active) {
 }
 
 async function toggleDemoMode() {
+  if (typeof hasAdminAccess === 'function' && !hasAdminAccess()) {
+    if (typeof isAdminKeyEnabled !== 'undefined' && isAdminKeyEnabled && typeof openAdminAuthModal === 'function') {
+      openAdminAuthModal('데모 모드 제어에는 운영자 인증이 필요합니다.');
+    }
+    return;
+  }
   try {
     const endpoint = isDemoModeActive ? '/api/game/demo/stop' : '/api/game/demo/start';
     if (!isDemoModeActive) {
@@ -94,10 +103,14 @@ async function toggleDemoMode() {
     }
     const res = await fetch(endpoint, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: typeof getAdminHeaders === 'function' ? getAdminHeaders() : { 'Content-Type': 'application/json' },
       body: JSON.stringify(isDemoModeActive ? {} : { countdownSeconds: 6 })
     });
-    const data = await res.json();
+    const data = await res.json().catch(() => ({}));
+    if (res.status === 403 && typeof handleAdminForbiddenResponse === 'function') {
+      handleAdminForbiddenResponse(data);
+      return;
+    }
     if (!res.ok || !data.success) {
       if (typeof showGameToast === 'function') {
         showGameToast(data.error || '데모모드 전환에 실패했습니다.', 'error');

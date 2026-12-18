@@ -9,6 +9,7 @@
  */
 
 const fs = require('fs');
+const crypto = require('crypto');
 const express = require('express');
 const http = require('http');
 const path = require('path');
@@ -37,6 +38,7 @@ const TunnelService = require('./src/services/tunnelService');
 const pkg = require('./package.json');
 
 const PORT = process.env.PORT || 3000;
+const ADMIN_KEY = (process.env.ADMIN_KEY || '').trim();
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
 const MARKS_FILE = path.join(DATA_DIR, 'custom_marks.json');
 if (!fs.existsSync(DATA_DIR)) {
@@ -75,16 +77,50 @@ function isLocalAdminRequest(req) {
   return isLoopbackAddress(clientIp) && isLocalHostHeader(req.headers['host']);
 }
 
+function extractAdminKeyFromReq(req) {
+  if (!req || !req.headers) return '';
+  const headerKey = req.headers['x-admin-key'];
+  if (typeof headerKey === 'string' && headerKey.trim()) {
+    return headerKey.trim();
+  }
+  if (Array.isArray(headerKey) && typeof headerKey[0] === 'string' && headerKey[0].trim()) {
+    return headerKey[0].trim();
+  }
+  const auth = req.headers['authorization'];
+  if (typeof auth === 'string' && /^bearer\s+/i.test(auth)) {
+    return auth.replace(/^bearer\s+/i, '').trim();
+  }
+  return '';
+}
+
+function isValidAdminKey(providedKey) {
+  if (!ADMIN_KEY || typeof providedKey !== 'string') return false;
+  const candidate = providedKey.trim();
+  if (!candidate) return false;
+  const expectedBuf = Buffer.from(ADMIN_KEY, 'utf8');
+  const candidateBuf = Buffer.from(candidate, 'utf8');
+  if (expectedBuf.length !== candidateBuf.length) return false;
+  return crypto.timingSafeEqual(expectedBuf, candidateBuf);
+}
+
+function isAdminRequest(req) {
+  return isLocalAdminRequest(req) || isValidAdminKey(extractAdminKeyFromReq(req));
+}
+
 function requireLocalAdmin(req, res, next) {
-  if (!isLocalAdminRequest(req)) {
+  if (!isAdminRequest(req)) {
     return res.status(403).json({
       success: false,
       error: 'FORBIDDEN',
-      message: '게임의 시작 및 운영 권한은 로컬 서버 PC(localhost)에서만 가능합니다. (원격 관람 모드)'
+      adminKeyEnabled: Boolean(ADMIN_KEY),
+      message: ADMIN_KEY
+        ? '게임 운영 권한이 필요합니다. 로컬 서버(localhost)에서 접속하거나 대시보드에서 운영자 PIN(ADMIN_KEY)을 인증하세요.'
+        : '게임의 시작 및 운영 권한은 로컬 서버 PC(localhost)에서만 가능합니다. (원격 관람 모드)'
     });
   }
   next();
 }
+const requireAdmin = requireLocalAdmin;
 
 // Tunnel Service for mobile remote controller access
 const tunnelService = new TunnelService({
@@ -130,6 +166,59 @@ app.get('/health', (req, res) => {
 
 app.get('/api/tunnel', (req, res) => {
   res.json({ success: true, ...tunnelService.getInfo() });
+});
+
+app.get('/api/admin/status', (req, res) => {
+  res.json({
+    success: true,
+    isLocal: isLocalAdminRequest(req),
+    isAdmin: isAdminRequest(req),
+    adminKeyEnabled: Boolean(ADMIN_KEY)
+  });
+});
+
+app.post('/api/admin/verify', (req, res) => {
+  const provided = (req.body && typeof req.body.adminKey === 'string')
+    ? req.body.adminKey
+    : extractAdminKeyFromReq(req);
+
+  if (isLocalAdminRequest(req)) {
+    return res.json({
+      success: true,
+      isLocal: true,
+      isAdmin: true,
+      adminKeyEnabled: Boolean(ADMIN_KEY)
+    });
+  }
+
+  if (!ADMIN_KEY) {
+    return res.status(403).json({
+      success: false,
+      error: 'ADMIN_KEY_NOT_CONFIGURED',
+      isLocal: false,
+      isAdmin: false,
+      adminKeyEnabled: false,
+      message: '서버에 원격 운영자 키(ADMIN_KEY)가 설정되어 있지 않습니다.'
+    });
+  }
+
+  if (isValidAdminKey(provided)) {
+    return res.json({
+      success: true,
+      isLocal: false,
+      isAdmin: true,
+      adminKeyEnabled: true
+    });
+  }
+
+  return res.status(403).json({
+    success: false,
+    error: 'INVALID_ADMIN_KEY',
+    isLocal: false,
+    isAdmin: false,
+    adminKeyEnabled: true,
+    message: '운영자 PIN(ADMIN_KEY)이 올바르지 않습니다.'
+  });
 });
 
 // Game API Endpoints
@@ -271,43 +360,55 @@ wss.on('connection', (ws, req) => {
   ws.send(JSON.stringify({ type: 'GAME_STATE_UPDATE', data: gameEngine.getGameState() }));
 
   const isLocalWs = isLocalAdminRequest(req);
+  let isAdminWs = isLocalWs || isValidAdminKey(extractAdminKeyFromReq(req));
 
   ws.on('message', (raw) => {
     try {
       const msg = JSON.parse(raw.toString());
-      if (msg.type === 'GAME_JOIN') {
+      if (msg.type === 'ADMIN_AUTH') {
+        if (isLocalWs || isValidAdminKey(msg.adminKey)) {
+          isAdminWs = true;
+          ws.send(JSON.stringify({ type: 'ADMIN_AUTH_RESULT', data: { isAdmin: true, isLocal: isLocalWs } }));
+        } else {
+          isAdminWs = isLocalWs;
+          ws.send(JSON.stringify({ type: 'ADMIN_AUTH_RESULT', data: { isAdmin: isAdminWs, isLocal: isLocalWs, error: 'INVALID_ADMIN_KEY' } }));
+        }
+      } else if (msg.type === 'ADMIN_LOGOUT') {
+        isAdminWs = isLocalWs;
+        ws.send(JSON.stringify({ type: 'ADMIN_AUTH_RESULT', data: { isAdmin: isAdminWs, isLocal: isLocalWs } }));
+      } else if (msg.type === 'GAME_JOIN') {
         ws.gamePlayerId = msg.playerId;
         gameEngine.joinPlayer(msg.playerId, msg.name);
       } else if (msg.type === 'GAME_CONTROL') {
-        if (isLocalWs || (ws.gamePlayerId && ws.gamePlayerId === msg.playerId)) {
+        if (isAdminWs || (ws.gamePlayerId && ws.gamePlayerId === msg.playerId)) {
           gameEngine.updatePlayerControl(msg.playerId, msg.controls);
         }
       } else if (msg.type === 'GAME_LEAVE') {
-        if (isLocalWs || (ws.gamePlayerId && ws.gamePlayerId === msg.playerId)) {
+        if (isAdminWs || (ws.gamePlayerId && ws.gamePlayerId === msg.playerId)) {
           gameEngine.removePlayer(msg.playerId);
         } else {
           ws.send(JSON.stringify({ type: 'ERROR', message: '본인 플레이어만 퇴장시킬 수 있습니다.' }));
         }
       } else if (msg.type === 'GAME_START') {
-        if (isLocalWs) gameEngine.startGameCountdown();
-        else ws.send(JSON.stringify({ type: 'ERROR', message: '게임 시작 권한은 로컬 서버(localhost)에서만 가능합니다.' }));
+        if (isAdminWs) gameEngine.startGameCountdown();
+        else ws.send(JSON.stringify({ type: 'ERROR', message: '게임 시작 권한은 로컬 서버(localhost) 또는 운영자 인증(ADMIN_KEY)이 필요합니다.' }));
       } else if (msg.type === 'GAME_STOP') {
-        if (isLocalWs) gameEngine.stopGame();
-        else ws.send(JSON.stringify({ type: 'ERROR', message: '게임 정지 권한은 로컬 서버(localhost)에서만 가능합니다.' }));
+        if (isAdminWs) gameEngine.stopGame();
+        else ws.send(JSON.stringify({ type: 'ERROR', message: '게임 정지 권한은 로컬 서버(localhost) 또는 운영자 인증(ADMIN_KEY)이 필요합니다.' }));
       } else if (msg.type === 'GAME_RESET') {
-        if (!isLocalWs) {
-          ws.send(JSON.stringify({ type: 'ERROR', message: '게임 리셋 권한은 로컬 서버(localhost)에서만 가능합니다.' }));
+        if (!isAdminWs) {
+          ws.send(JSON.stringify({ type: 'ERROR', message: '게임 리셋 권한은 로컬 서버(localhost) 또는 운영자 인증(ADMIN_KEY)이 필요합니다.' }));
         } else if (gameEngine.status === 'COUNTDOWN_30S' || gameEngine.status === 'RACING') {
           ws.send(JSON.stringify({ type: 'ERROR', message: '게임이 정지되었을 때만 대기/리셋이 가능합니다.' }));
         } else {
           gameEngine.resetGame();
         }
       } else if (msg.type === 'SET_COURSE_TYPE' || msg.type === 'GAME_SET_COURSE') {
-        if (isLocalWs) gameEngine.setCourseType(msg.courseType);
-        else ws.send(JSON.stringify({ type: 'ERROR', message: '코스 설정 권한은 로컬 서버(localhost)에서만 가능합니다.' }));
+        if (isAdminWs) gameEngine.setCourseType(msg.courseType);
+        else ws.send(JSON.stringify({ type: 'ERROR', message: '코스 설정 권한은 로컬 서버(localhost) 또는 운영자 인증(ADMIN_KEY)이 필요합니다.' }));
       } else if (msg.type === 'SET_TRAIL_MODE') {
-        if (!isLocalWs) {
-          ws.send(JSON.stringify({ type: 'ERROR', message: '항적 모드 변경 권한은 로컬 서버(localhost)에서만 가능합니다.' }));
+        if (!isAdminWs) {
+          ws.send(JSON.stringify({ type: 'ERROR', message: '항적 모드 변경 권한은 로컬 서버(localhost) 또는 운영자 인증(ADMIN_KEY)이 필요합니다.' }));
         } else if (msg.isFullTrailMode !== undefined) {
           courseContext.setTrailMode(msg.isFullTrailMode);
           broadcast({ type: 'TRAIL_MODE_UPDATE', data: { isFullTrailMode: courseContext.isFullTrailMode } });
@@ -374,6 +475,7 @@ server.listen(PORT, () => {
  - 대시보드 : http://localhost:${PORT}/dashboard
  - 리모콘   : http://localhost:${PORT}/remote
  - 헬스체크 : http://localhost:${PORT}/health
+ - 운영인증 : ${ADMIN_KEY ? '로컬 PC 자동 + 원격 ADMIN_KEY 인증 활성' : '로컬 PC(localhost) 전용'}
 ==========================================================
   `);
 });
