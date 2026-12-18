@@ -122,16 +122,49 @@ function updateBigClock() {
 setInterval(updateBigClock, 1000);
 updateBigClock();
 
+function getCourseCenterLatLng(marksData) {
+  const src = marksData || PLUS_MARKS;
+  const m1 = src && src.mark1;
+  const m4 = src && src.mark4;
+  if (m1 && m4 && Number.isFinite(m1.lat) && Number.isFinite(m1.lon) && Number.isFinite(m4.lat) && Number.isFinite(m4.lon)) {
+    return [(m1.lat + m4.lat) / 2, (m1.lon + m4.lon) / 2];
+  }
+  return [37.5608, 126.8815];
+}
+
 // Initialize Leaflet Map (Han River Nanji Race Area inside oversized rotatable #mapViewport)
 let mapRotationDeg = 0;
 let isDraggingCompass = false;
+let hasUserInteractedWithMap = false;
 try {
   const savedRot = parseFloat(localStorage.getItem('swlc_map_rotation_deg'));
   if (Number.isFinite(savedRot)) mapRotationDeg = ((savedRot % 360) + 360) % 360;
 } catch (_) {}
 
+function applyMapContainerSize(isRotated) {
+  if (typeof document === 'undefined') return;
+  const viewport = document.getElementById('mapViewport');
+  const mapEl = document.getElementById('map');
+  if (!viewport || !mapEl) return;
+
+  viewport.classList.toggle('is-map-rotated', !!isRotated);
+  if (isRotated) {
+    const w = viewport.clientWidth || window.innerWidth || 1280;
+    const h = viewport.clientHeight || window.innerHeight || 720;
+    const side = Math.ceil(Math.hypot(w, h)) + 48;
+    mapEl.style.width = `${side}px`;
+    mapEl.style.height = `${side}px`;
+  } else {
+    mapEl.style.width = '';
+    mapEl.style.height = '';
+  }
+}
+
+// Size #map BEFORE L.map() initializes so Leaflet computes its exact center & bounds immediately
+applyMapContainerSize((mapRotationDeg % 360) !== 0);
+
 const map = L.map('map', {
-  center: [37.5608, 126.8815],
+  center: getCourseCenterLatLng(PLUS_MARKS),
   zoom: 16,
   minZoom: 13,
   maxZoom: 20,
@@ -142,27 +175,42 @@ const map = L.map('map', {
   attributionControl: false
 });
 
-function syncRotatedMapSize() {
+map.on('dragstart', () => {
+  hasUserInteractedWithMap = true;
+});
+
+function centerMapOnCourse(marksData, zoomLevel) {
+  if (!map || typeof map.setView !== 'function') return;
+  const targetCenter = getCourseCenterLatLng(marksData);
+  const targetZoom = (zoomLevel !== undefined) ? zoomLevel : (typeof map.getZoom === 'function' ? map.getZoom() : 16);
+  map.setView(targetCenter, targetZoom, { animate: false });
+}
+
+function syncRotatedMapSize(preserveCenter = true) {
   if (typeof document === 'undefined' || !map) return;
   const viewport = document.getElementById('mapViewport');
   const mapEl = document.getElementById('map');
   if (!viewport || !mapEl) return;
+
+  const prevCenter = (preserveCenter && typeof map.getCenter === 'function')
+    ? map.getCenter()
+    : getCourseCenterLatLng(PLUS_MARKS);
+  const prevZoom = (typeof map.getZoom === 'function') ? map.getZoom() : 16;
 
   // Keep Leaflet zoom/layer controls anchored upright on visible viewport corners
   if (map._controlContainer && map._controlContainer.parentNode !== viewport) {
     viewport.appendChild(map._controlContainer);
   }
 
-  const w = viewport.clientWidth || window.innerWidth || 1280;
-  const h = viewport.clientHeight || window.innerHeight || 720;
-  const side = Math.ceil(Math.hypot(w, h)) + 48;
-  mapEl.style.width = `${side}px`;
-  mapEl.style.height = `${side}px`;
+  applyMapContainerSize((mapRotationDeg % 360) !== 0);
   if (typeof map.invalidateSize === 'function') {
     map.invalidateSize({ animate: false, pan: false });
   }
+  if (typeof map.setView === 'function' && prevCenter) {
+    map.setView(prevCenter, prevZoom, { animate: false });
+  }
 }
-syncRotatedMapSize();
+syncRotatedMapSize(false);
 
 (function patchLeafletForRotation() {
   if (typeof L === 'undefined' || !map) return;
@@ -514,7 +562,11 @@ function updateMapRotationPresetButtons() {
 }
 
 function setMapRotation(deg, options = {}) {
-  mapRotationDeg = Math.round(normalizeDeg(deg) * 10) / 10;
+  const nextDeg = Math.round(normalizeDeg(deg) * 10) / 10;
+  const wasRotated = (mapRotationDeg % 360) !== 0;
+  const willBeRotated = (nextDeg % 360) !== 0;
+  mapRotationDeg = nextDeg;
+
   const viewport = (typeof document !== 'undefined') ? document.getElementById('mapViewport') : null;
   const mapEl = (typeof document !== 'undefined') ? document.getElementById('map') : null;
   const rose = (typeof document !== 'undefined') ? document.getElementById('windCompassRose') : null;
@@ -524,7 +576,11 @@ function setMapRotation(deg, options = {}) {
     else mapEl.classList.remove('map-rot-animating');
   }
   if (viewport) {
+    viewport.classList.toggle('is-map-rotated', willBeRotated);
     viewport.style.setProperty('--map-rot', `${mapRotationDeg}deg`);
+  }
+  if (wasRotated !== willBeRotated) {
+    syncRotatedMapSize(true);
   }
   if (rose) {
     rose.style.transition = options.animate ? '' : 'none';
@@ -627,9 +683,12 @@ function updateFixedMark(id, lat, lon, title, color) {
     </div>
   `;
 
+  const iconKey = `${title}|${color}|${canDrag}`;
+
   if (!markMarkers[id]) {
     const icon = L.divIcon({ html: iconHtml, className: '', iconSize: [140, 75], iconAnchor: [70, 75] });
     const marker = L.marker([lat, lon], { icon, draggable: canDrag, zIndexOffset: 800 }).addTo(map);
+    marker._lastIconKey = iconKey;
     marker.on('dragend', () => {
       if (!isMarkDraggable()) return;
       const pos = marker.getLatLng();
@@ -652,14 +711,20 @@ function updateFixedMark(id, lat, lon, title, color) {
     });
     markMarkers[id] = marker;
   } else {
-    markMarkers[id].setLatLng([lat, lon]);
+    const prevLatLng = typeof markMarkers[id].getLatLng === 'function' ? markMarkers[id].getLatLng() : null;
+    if (!prevLatLng || Math.abs(prevLatLng.lat - lat) > 1e-7 || Math.abs(prevLatLng.lng - lon) > 1e-7) {
+      markMarkers[id].setLatLng([lat, lon]);
+    }
     if (markMarkers[id].dragging) {
       if (canDrag) markMarkers[id].dragging.enable();
       else markMarkers[id].dragging.disable();
     }
-    const el = markMarkers[id].getElement();
-    if (el) el.innerHTML = iconHtml;
-    else markMarkers[id].setIcon(L.divIcon({ html: iconHtml, className: '', iconSize: [140, 75], iconAnchor: [70, 75] }));
+    if (markMarkers[id]._lastIconKey !== iconKey) {
+      const el = markMarkers[id].getElement();
+      if (el) el.innerHTML = iconHtml;
+      else markMarkers[id].setIcon(L.divIcon({ html: iconHtml, className: '', iconSize: [140, 75], iconAnchor: [70, 75] }));
+      markMarkers[id]._lastIconKey = iconKey;
+    }
   }
 }
 
@@ -756,7 +821,9 @@ L.control.zoom({ position: 'bottomright' }).addTo(map);
 let windCanvas = null;
 let windCtx = null;
 const WIND_PARTICLE_COUNT = 95;
+const WIND_CANVAS_SCALE = 0.5;
 const windParticles = [];
+let lastWindFrameMs = 0;
 
 function initWindStreamLayer() {
   if (typeof document === 'undefined' || !map || !map.createPane) return;
@@ -788,8 +855,17 @@ function initWindStreamLayer() {
     if (L.DomUtil && L.DomUtil.setPosition) {
       L.DomUtil.setPosition(windCanvas, topLeft);
     }
-    windCanvas.width = size.x;
-    windCanvas.height = size.y;
+    windCanvas.style.width = `${size.x}px`;
+    windCanvas.style.height = `${size.y}px`;
+    const targetW = Math.max(1, Math.round(size.x * WIND_CANVAS_SCALE));
+    const targetH = Math.max(1, Math.round(size.y * WIND_CANVAS_SCALE));
+    if (windCanvas.width !== targetW || windCanvas.height !== targetH) {
+      windCanvas.width = targetW;
+      windCanvas.height = targetH;
+    }
+    if (typeof windCtx.setTransform === 'function') {
+      windCtx.setTransform(WIND_CANVAS_SCALE, 0, 0, WIND_CANVAS_SCALE, 0, 0);
+    }
   }
 
   function resetWindParticle(p, isInitial) {
@@ -823,13 +899,25 @@ function initWindStreamLayer() {
     windParticles.push(p);
   }
 
-  function animateWindStream() {
+  function animateWindStream(ts) {
     if (!windCtx || !windCanvas || windCanvas.width === 0) {
       if (typeof requestAnimationFrame === 'function') requestAnimationFrame(animateWindStream);
       return;
     }
 
-    windCtx.clearRect(0, 0, windCanvas.width, windCanvas.height);
+    const nowTs = (typeof ts === 'number') ? ts : Date.now();
+    if (nowTs - lastWindFrameMs < 32) {
+      if (typeof requestAnimationFrame === 'function') requestAnimationFrame(animateWindStream);
+      return;
+    }
+    lastWindFrameMs = nowTs;
+
+    const logicalW = windCanvas.width / WIND_CANVAS_SCALE;
+    const logicalH = windCanvas.height / WIND_CANVAS_SCALE;
+    if (typeof windCtx.setTransform === 'function') {
+      windCtx.setTransform(WIND_CANVAS_SCALE, 0, 0, WIND_CANVAS_SCALE, 0, 0);
+    }
+    windCtx.clearRect(0, 0, logicalW, logicalH);
 
     const flowDeg = ((TRUE_WIND_FROM || 317.0) + 180) % 360;
     const flowRad = flowDeg * Math.PI / 180;
@@ -837,7 +925,7 @@ function initWindStreamLayer() {
     const flowCos = Math.cos(flowRad);
 
     const wsKts = Math.max(4.0, Math.min(25.0, TRUE_WIND_SPEED || 12.0));
-    const baseStepM = (wsKts * 0.514444 * 0.05) * 1.35;
+    const baseStepM = (wsKts * 0.514444 * 0.05) * 1.8;
 
     const screenVx = flowSin;
     const screenVy = -flowCos;
@@ -856,7 +944,7 @@ function initWindStreamLayer() {
       }
 
       const ptHead = map.latLngToContainerPoint([p.lat, p.lon]);
-      if (ptHead.x < -60 || ptHead.x > windCanvas.width + 60 || ptHead.y < -60 || ptHead.y > windCanvas.height + 60) {
+      if (ptHead.x < -60 || ptHead.x > logicalW + 60 || ptHead.y < -60 || ptHead.y > logicalH + 60) {
         resetWindParticle(p, false);
         continue;
       }
@@ -911,7 +999,7 @@ function initWindStreamLayer() {
 }
 
 if (typeof window !== 'undefined') {
-  window.addEventListener('resize', syncRotatedMapSize);
+  window.addEventListener('resize', () => syncRotatedMapSize(true));
 }
 initWindStreamLayer();
 initWindCompassDrag();

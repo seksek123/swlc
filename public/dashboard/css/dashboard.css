@@ -28,15 +28,20 @@
     }
     #map {
       position: absolute;
-      left: 50%;
-      top: 50%;
+      left: 0;
+      top: 0;
+      width: 100%;
+      height: 100%;
       transform-origin: 50% 50%;
-      transform: translate(-50%, -50%) rotate(var(--map-rot, 0deg));
-      will-change: transform;
       background-color: #020617 !important;
     }
+    #mapViewport.is-map-rotated #map {
+      left: 50%;
+      top: 50%;
+      transform: translate(-50%, -50%) rotate(var(--map-rot, 0deg));
+    }
     #map.map-rot-animating {
-      transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+      transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1);
     }
     #mapViewport > .leaflet-control-container {
       position: absolute;

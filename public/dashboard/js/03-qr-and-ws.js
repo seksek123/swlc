@@ -139,6 +139,7 @@ function applyAccessPermissions() {
   });
 
   if (canAdmin && typeof updateGameControlsUI === 'function' && typeof currentGameStatus !== 'undefined') {
+    if (typeof lastControlsUiKey !== 'undefined') lastControlsUiKey = '';
     updateGameControlsUI(currentGameStatus);
   }
   if (typeof updateMarksDraggableState === 'function') {

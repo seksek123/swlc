@@ -451,6 +451,8 @@ function renderHangangBuses(buses) {
     const dangerRadiusM = bus.dangerRadiusM || 68.0;
     const html = getHangangBusMarkerHtml(bus, metrics.width, metrics.height);
 
+    const busKey = `${bus.name}|${bus.destination}|${Math.round(bus.heading || 0)}|${(bus.speedKnots || 17.6).toFixed(1)}|${metrics.width}x${metrics.height}`;
+
     if (!marker) {
       marker = L.marker([bus.lat, bus.lon], {
         icon: L.divIcon({
@@ -461,6 +463,8 @@ function renderHangangBuses(buses) {
         }),
         zIndexOffset: 880
       }).addTo(map);
+      marker._lastBusKey = busKey;
+      marker._lastSizeKey = `${metrics.width}x${metrics.height}`;
       hangangBusMarkers[bus.id] = marker;
 
       dangerZone = L.circle([bus.lat, bus.lon], {
@@ -475,12 +479,22 @@ function renderHangangBuses(buses) {
       hangangBusDangerZones[bus.id] = dangerZone;
     } else {
       marker.setLatLng([bus.lat, bus.lon]);
-      marker.setIcon(L.divIcon({
-        html,
-        className: 'hangang-bus-div-icon',
-        iconSize: [metrics.width, metrics.height],
-        iconAnchor: [metrics.anchorX, metrics.anchorY]
-      }));
+      if (marker._lastBusKey !== busKey) {
+        const sizeKey = `${metrics.width}x${metrics.height}`;
+        const el = marker.getElement();
+        if (el && marker._lastSizeKey === sizeKey) {
+          el.innerHTML = html;
+        } else {
+          marker.setIcon(L.divIcon({
+            html,
+            className: 'hangang-bus-div-icon',
+            iconSize: [metrics.width, metrics.height],
+            iconAnchor: [metrics.anchorX, metrics.anchorY]
+          }));
+          marker._lastSizeKey = sizeKey;
+        }
+        marker._lastBusKey = busKey;
+      }
       if (dangerZone) {
         dangerZone.setLatLng([bus.lat, bus.lon]);
         if (typeof dangerZone.getRadius === 'function' && dangerZone.getRadius() !== dangerRadiusM) {

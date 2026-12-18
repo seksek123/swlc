@@ -1363,6 +1363,7 @@ function testDashboardAndRemoteHygiene() {
     'Remote controller must support auto-reload on SERVER_VERSION mismatch'
   );
 
+  const mapBridgeJs = fs.readFileSync(path.join(ROOT_DIR, 'public/dashboard/js/01-map-and-bridges.js'), 'utf8');
   assert.ok(
     dashHtml.includes('id="mapViewport"') &&
     dashHtml.includes('id="windCompassDial"') &&
@@ -1371,6 +1372,9 @@ function testDashboardAndRemoteHygiene() {
     dashHtml.includes('id="btnMapRotVert"') &&
     dashHtml.includes('id="btnMapRotNorth"') &&
     dashCss.includes('--map-rot') &&
+    dashCss.includes('#mapViewport.is-map-rotated #map') &&
+    !dashCss.includes('will-change: transform;\n      background-color') &&
+    !dashCss.includes('will-change: transform;\r\n      background-color') &&
     dashCss.includes('.map-upright-center') &&
     dashCss.includes('.map-upright-bottom') &&
     combinedJs.includes('setMapRotation') &&
@@ -1379,8 +1383,16 @@ function testDashboardAndRemoteHygiene() {
     combinedJs.includes('initWindCompassDrag') &&
     combinedJs.includes('getHorizontalMapRotationDeg') &&
     combinedJs.includes('getVerticalMapRotationDeg') &&
+    combinedJs.includes('getCourseCenterLatLng') &&
+    combinedJs.includes('centerMapOnCourse') &&
+    combinedJs.includes('applyMapContainerSize') &&
+    combinedJs.includes('WIND_CANVAS_SCALE') &&
+    combinedJs.includes('_lastIconKey') &&
+    combinedJs.includes('_lastBusKey') &&
+    combinedJs.includes('lastControlsUiKey') &&
+    mapBridgeJs.indexOf('applyMapContainerSize(') < mapBridgeJs.indexOf("L.map('map'") &&
     combinedJs.includes('mouseEventToContainerPoint'),
-    'Dashboard must support full 360° map viewport rotation via compass dial and horizontal/vertical/north presets'
+    'Dashboard must support flicker-free 360° map viewport rotation, presets, and immediate course centering on initial load / F5'
   );
 
   for (const m of dashHtml.matchAll(/\bon(?:click|change|input|submit)=["']([^"']+)["']/gi)) {

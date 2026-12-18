@@ -126,6 +126,8 @@ function updateGameCourseUI(courseType) {
   }
 }
 
+let lastControlsUiKey = '';
+
 function updateGameControlsUI(status) {
   currentGameStatus = status || 'WAITING';
   const startBtn = document.getElementById('btnGameStart');
@@ -133,6 +135,9 @@ function updateGameControlsUI(status) {
   const startText = document.getElementById('btnGameStartText');
   const resetBtn = document.getElementById('btnGameReset');
   const canAdmin = typeof hasAdminAccess === 'function' ? hasAdminAccess() : true;
+  const uiKey = `${currentGameStatus}|${canAdmin}`;
+  if (lastControlsUiKey === uiKey) return;
+  lastControlsUiKey = uiKey;
 
   if (currentGameStatus === 'COUNTDOWN_30S' || currentGameStatus === 'RACING') {
     if (startBtn) {
@@ -326,6 +331,7 @@ function handleGameStateUpdate(state) {
 
 // Bootstrap
 renderMarks(PLUS_MARKS);
+if (typeof centerMapOnCourse === 'function') centerMapOnCourse(PLUS_MARKS, 16);
 drawGameCourseGuideLine('L1');
 renderLandHazardZones();
 setTrailMode(false, false);
@@ -355,6 +361,9 @@ fetch('/api/marks').then(r => r.json()).then(res => {
     renderMarks(res.marks);
     recomputeWindVectors();
     drawGameCourseGuideLine();
+    if (typeof hasUserInteractedWithMap !== 'undefined' && !hasUserInteractedWithMap && typeof centerMapOnCourse === 'function') {
+      centerMapOnCourse(res.marks, 16);
+    }
   }
 }).catch(() => {});
 
