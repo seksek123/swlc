@@ -246,6 +246,8 @@ async function testLiveGameServer() {
     for (const p of ['/dashboard/', '/remote/']) {
       const pageRes = await httpGetFollow(port, p);
       assert.strictEqual(pageRes.status, 200, `${p} must return HTTP 200`);
+      const cacheHdr = (pageRes.headers['cache-control'] || '').toLowerCase();
+      assert.ok(cacheHdr.includes('no-cache'), `${p} must return no-cache Cache-Control header, got '${cacheHdr}'`);
       for (const m of pageRes.text.matchAll(/(?:src|href)=["'](\/[^"']+)["']/gi)) {
         assetUrls.add(m[1]);
       }
@@ -255,9 +257,11 @@ async function testLiveGameServer() {
       assert.strictEqual(aRes.status, 200, `Asset ${asset} returned HTTP ${aRes.status}`);
     }
 
-    // 6. WebSocket initial state & TICK_1HZ
+    // 6. WebSocket initial SERVER_VERSION, state & TICK_1HZ
     const { ws, messages } = await connectWs(port);
     try {
+      const verMsg = await waitFor(() => messages.find(m => m.type === 'SERVER_VERSION'), 3000, 50);
+      assert.strictEqual(verMsg.data.version, pkg.version, 'WS must emit SERVER_VERSION matching package.json');
       const initState = await waitFor(() => messages.find(m => m.type === 'GAME_STATE_UPDATE'), 3000, 50);
       assert.strictEqual(initState.data.isActive, true);
       const tick = await waitFor(() => messages.find(m => m.type === 'TICK_1HZ'), 3000, 50);
@@ -1342,6 +1346,21 @@ function testDashboardAndRemoteHygiene() {
     combinedJs.includes('clearAdminAuth') &&
     combinedJs.includes('handleAdminAuthButtonClick'),
     'Dashboard must include remote ADMIN_KEY PIN modal and access helper functions'
+  );
+
+  assert.ok(
+    combinedJs.includes('SERVER_VERSION') &&
+    combinedJs.includes('handleServerVersionInfo') &&
+    combinedJs.includes('knownServerVersion') &&
+    combinedJs.includes('window.location.reload'),
+    'Dashboard must support auto-reload on SERVER_VERSION mismatch'
+  );
+  assert.ok(
+    remoteHtml.includes('SERVER_VERSION') &&
+    remoteHtml.includes('handleServerVersionInfo') &&
+    remoteHtml.includes('knownServerVersion') &&
+    remoteHtml.includes('window.location.reload'),
+    'Remote controller must support auto-reload on SERVER_VERSION mismatch'
   );
 
   for (const m of dashHtml.matchAll(/\bon(?:click|change|input|submit)=["']([^"']+)["']/gi)) {

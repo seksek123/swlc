@@ -135,16 +135,31 @@ const tunnelService = new TunnelService({
 app.use(express.json({ limit: '5mb' }));
 app.use(express.urlencoded({ extended: true, limit: '5mb' }));
 app.get('/shared/hanRiverShore.js', (req, res) => {
+  res.setHeader('Cache-Control', 'no-cache');
   res.sendFile(path.join(__dirname, 'src', 'engine', 'hanRiverShore.js'));
 });
 app.get('/shared/demoAutopilot.js', (req, res) => {
+  res.setHeader('Cache-Control', 'no-cache');
   res.sendFile(path.join(__dirname, 'src', 'engine', 'demoAutopilot.js'));
 });
 
 app.get('/', (req, res) => res.redirect('/dashboard/'));
-app.get(['/dashboard', '/dashboard/'], (req, res) => res.sendFile(path.join(__dirname, 'public', 'dashboard', 'index.html')));
-app.get(['/remote', '/remote/'], (req, res) => res.sendFile(path.join(__dirname, 'public', 'remote', 'index.html')));
-app.use(express.static(path.join(__dirname, 'public')));
+app.get(['/dashboard', '/dashboard/'], (req, res) => {
+  res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+  res.sendFile(path.join(__dirname, 'public', 'dashboard', 'index.html'));
+});
+app.get(['/remote', '/remote/'], (req, res) => {
+  res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+  res.sendFile(path.join(__dirname, 'public', 'remote', 'index.html'));
+});
+app.use(express.static(path.join(__dirname, 'public'), {
+  setHeaders: (res, filePath) => {
+    const normalized = filePath.replace(/\\/g, '/');
+    if (!normalized.includes('/vendor/') && /\.(html|js|css)$/i.test(normalized)) {
+      res.setHeader('Cache-Control', 'no-cache');
+    }
+  }
+}));
 
 // Initialize Course Context & Game Engine (Always Active)
 const courseContext = new CourseContext({ marksFile: MARKS_FILE });
@@ -356,6 +371,7 @@ app.post('/api/marks', requireLocalAdmin, (req, res) => {
 
 wss.on('connection', (ws, req) => {
   connectedClients.add(ws);
+  ws.send(JSON.stringify({ type: 'SERVER_VERSION', data: { version: pkg.version } }));
   ws.send(JSON.stringify({ type: 'TUNNEL_STATUS', data: tunnelService.getInfo() }));
   ws.send(JSON.stringify({ type: 'GAME_STATE_UPDATE', data: gameEngine.getGameState() }));
 

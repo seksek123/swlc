@@ -420,6 +420,38 @@
   <!-- Client-side Controller JavaScript -->
   <script>
     let ws = null;
+    let knownServerVersion = null;
+    let pendingVersionReload = false;
+
+    function handleServerVersionInfo(version) {
+      if (!version || typeof version !== 'string') return;
+      if (knownServerVersion === null) {
+        knownServerVersion = version;
+        return;
+      }
+      if (version !== knownServerVersion && !pendingVersionReload) {
+        pendingVersionReload = true;
+        const badge = document.getElementById('connectionBadge');
+        if (badge) {
+          badge.innerText = `🔄 새 버전 v${version} 업데이트 — 자동 새로고침 중...`;
+          badge.className = 'text-cyan-300 font-bold';
+        }
+        setTimeout(() => {
+          window.location.reload();
+        }, 900);
+      }
+    }
+
+    function checkServerVersionHealth() {
+      fetch(`/health?t=${Date.now()}`, { cache: 'no-store' })
+        .then(r => r.json())
+        .then(res => {
+          if (res && res.version) handleServerVersionInfo(res.version);
+        })
+        .catch(() => {});
+    }
+
+    checkServerVersionHealth();
     let playerId = localStorage.getItem('swlc_player_id') || `p_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
     localStorage.setItem('swlc_player_id', playerId);
 
@@ -495,6 +527,7 @@
     // Wakeup listener when screen unlocks or browser tab returns from background
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') {
+        checkServerVersionHealth();
         if (!ws || ws.readyState !== WebSocket.OPEN) {
           connectWs();
         } else {
@@ -569,7 +602,9 @@
 
     // Handle Server Messages
     function handleServerMessage(msg) {
-      if (msg.type === 'GAME_STATE_UPDATE' || msg.type === 'TICK_1HZ' || msg.type === 'GAME_STATE' || msg.type === 'GAME_TICK') {
+      if (msg.type === 'SERVER_VERSION' && msg.data && msg.data.version) {
+        handleServerVersionInfo(msg.data.version);
+      } else if (msg.type === 'GAME_STATE_UPDATE' || msg.type === 'TICK_1HZ' || msg.type === 'GAME_STATE' || msg.type === 'GAME_TICK') {
         const gameData = msg.type === 'TICK_1HZ' ? msg.game : (msg.data || msg);
         if (gameData) updateGameDisplay(gameData);
       } else if (msg.type === 'GAME_COUNTDOWN_SYNC') {

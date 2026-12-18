@@ -339,9 +339,15 @@ if (window.innerWidth <= 768) {
   switchMobileTab('map');
 }
 
-fetch('/health').then(r => r.json()).then(res => {
-  const vb = document.getElementById('gameVersionBadge');
-  if (vb && res && res.version) vb.textContent = `v${res.version}`;
+fetch(`/health?t=${Date.now()}`, { cache: 'no-store' }).then(r => r.json()).then(res => {
+  if (res && res.version) {
+    if (typeof handleServerVersionInfo === 'function') {
+      handleServerVersionInfo(res.version);
+    } else {
+      const vb = document.getElementById('gameVersionBadge');
+      if (vb) vb.textContent = `v${res.version}`;
+    }
+  }
 }).catch(() => {});
 
 fetch('/api/marks').then(r => r.json()).then(res => {

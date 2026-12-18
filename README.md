@@ -1,6 +1,6 @@
 # ⛵ 서울수상레포츠센터 멀티플레이어 요트 레이스 게임 (Yacht Race Game)
 
-> **v0.1.7 · J/80 세일링 물리 엔진 × World Sailing RRS 판정 × 모바일 QR 리모콘 × 자동 데모 모드**  
+> **v0.1.8 · J/80 세일링 물리 엔진 × World Sailing RRS 판정 × 모바일 QR 리모콘 × 자동 데모 모드**  
 > 한강 난지 특설 수역(가양대교 ↔ 월드컵대교)에서 스마트폰을 실제 요트 조종기(`/remote`)로 삼아 실시간 멀티플레이어 요트 레이스를 즐길 수 있는 독립형 Node.js 게임 플랫폼입니다.
 
 ---
@@ -183,7 +183,7 @@ Yacht_Race_Game/
 | `POST /api/marks` | 운영자 (로컬 / ADMIN_KEY) | 대기 상태에서 마크 좌표 이동 |
 
 ### 주요 WebSocket 메시지
-- **서버 → 클라이언트**: `TUNNEL_STATUS`, `ADMIN_AUTH_RESULT`, `GAME_STATE_UPDATE`, `GAME_TICK_DELTA` / `GAME_COUNTDOWN_SYNC`, `GAME_LEG_ADVANCE`, `GAME_FINISH_EVENT`, `GAME_ALL_FINISHED`, `GAME_PENALTY_ALERT`, `GAME_PENALTY_CLEARED`, `BUS_PENALTY_EVENT`, `MARKS_UPDATED`, `TRAIL_MODE_UPDATE`
+- **서버 → 클라이언트**: `SERVER_VERSION`, `TUNNEL_STATUS`, `ADMIN_AUTH_RESULT`, `GAME_STATE_UPDATE`, `GAME_TICK_DELTA` / `GAME_COUNTDOWN_SYNC`, `GAME_LEG_ADVANCE`, `GAME_FINISH_EVENT`, `GAME_ALL_FINISHED`, `GAME_PENALTY_ALERT`, `GAME_PENALTY_CLEARED`, `BUS_PENALTY_EVENT`, `MARKS_UPDATED`, `TRAIL_MODE_UPDATE`
 - **클라이언트 → 서버**: `GAME_JOIN`, `GAME_CONTROL`, `GAME_LEAVE`, `ADMIN_AUTH`, `ADMIN_LOGOUT`, (운영자 전용: `GAME_START`, `GAME_STOP`, `GAME_RESET`, `SET_COURSE_TYPE` / `GAME_SET_COURSE`, `SET_TRAIL_MODE`)
 
 ---
@@ -215,3 +215,4 @@ npm run bump
 | **v0.1.5** | 엄격한 좌현 마크 회항 판정, 마크 터치 후 360° 복귀·완주, 2마크 통과 후 제네이커 전개, 전원 10분 이내 완주 |
 | **v0.1.6** | `hasPassedStart` WebSocket 직렬화 보완 및 스타트·피니시 외 전 구간 Gate 통과 금지/우회 강화 |
 | **v0.1.7** | Render·원격 태블릿 운영을 위한 선택형 `ADMIN_KEY` 운영자 PIN 인증 추가 (`localhost` 무인증 운영 100% 유지) |
+| **v0.1.8** | 서버 버전 업그레이드 감지 시 열려 있는 대시보드·모바일 리모콘 자동 새로고침(`SERVER_VERSION` + `no-cache`) |

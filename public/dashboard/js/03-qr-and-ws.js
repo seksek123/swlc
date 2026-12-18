@@ -568,6 +568,49 @@ window.addEventListener('resize', () => {
   switchMobileTab(window.innerWidth > 768 ? 'map' : currentMobileTab);
 });
 
+let knownServerVersion = null;
+let pendingVersionReload = false;
+
+function handleServerVersionInfo(version) {
+  if (!version || typeof version !== 'string') return;
+  const vb = document.getElementById('gameVersionBadge');
+  if (vb) vb.textContent = `v${version}`;
+
+  if (knownServerVersion === null) {
+    knownServerVersion = version;
+    return;
+  }
+  if (version !== knownServerVersion && !pendingVersionReload) {
+    pendingVersionReload = true;
+    let toast = document.getElementById('versionReloadToast');
+    if (!toast && document.body) {
+      toast = document.createElement('div');
+      toast.id = 'versionReloadToast';
+      toast.className = 'fixed top-14 left-1/2 -translate-x-1/2 z-[120] px-4 py-2 rounded-xl bg-cyan-950/95 border-2 border-cyan-400 text-cyan-100 text-xs font-black shadow-2xl flex items-center gap-2 backdrop-blur-md';
+      toast.textContent = `🔄 새 버전 v${version} 배포 감지 — 최신 화면으로 자동 새로고침 중...`;
+      document.body.appendChild(toast);
+    }
+    setTimeout(() => {
+      window.location.reload();
+    }, 900);
+  }
+}
+
+function checkServerVersionHealth() {
+  fetch(`/health?t=${Date.now()}`, { cache: 'no-store' })
+    .then(r => r.json())
+    .then(res => {
+      if (res && res.version) handleServerVersionInfo(res.version);
+    })
+    .catch(() => {});
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') {
+    checkServerVersionHealth();
+  }
+});
+
 function connect() {
   const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
   ws = new WebSocket(`${protocol}//${location.host}`);
@@ -579,7 +622,9 @@ function connect() {
   ws.onmessage = (event) => {
     try {
       const msg = JSON.parse(event.data);
-      if (msg.type === 'ADMIN_AUTH_RESULT' && msg.data) {
+      if (msg.type === 'SERVER_VERSION' && msg.data && msg.data.version) {
+        handleServerVersionInfo(msg.data.version);
+      } else if (msg.type === 'ADMIN_AUTH_RESULT' && msg.data) {
         isLocalServerAdmin = !!msg.data.isLocal;
         if (!isLocalServerAdmin) {
           isRemoteAdminUnlocked = !!msg.data.isAdmin;
