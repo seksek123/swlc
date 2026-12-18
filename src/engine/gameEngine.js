@@ -1431,7 +1431,12 @@ class GameEngine {
         if (!player.stats) player.stats = this._createEmptyPlayerStats();
         if (twaDeg < 65 && player.speedKnots >= 1.5) {
           player.lastTackChangeTime = now;
-          player.stats.tackCount++;
+          const curTicks = player.stats.racingTicks || 0;
+          const prevTackTick = player.stats.lastTackRacingTick !== undefined ? player.stats.lastTackRacingTick : -999;
+          if ((curTicks - prevTackTick) >= 25) {
+            player.stats.tackCount++;
+            player.stats.lastTackRacingTick = curTicks;
+          }
         } else if (twaDeg > 115) {
           player.stats.gybeCount++;
         }
@@ -2019,20 +2024,20 @@ class GameEngine {
     // D. Port-Side Mark Rounding (Rule 28)
     // "모든 마크는 반시계방향으로 마크를 좌현에두고 돌아야 유효해."
     // ----------------------------------------------------
-    if (curLegDef.markKey) {
+    if (curLegDef.markKey && !player.isPenalized) {
       const targetMark = this.raceManager.marks[curLegDef.markKey];
       if (targetMark) {
         const distM = getDistanceMeters(player.lat, player.lon, targetMark.lat, targetMark.lon);
-        // Generous 75m rounding capture zone (or 45m close pass zone for crowded fleet racing)
-        if (distM <= 75.0) {
+        // Strict 70m Port-Side Rounding capture zone
+        if (distM <= 70.0) {
           const brgToMark = getBearing(player.lat, player.lon, targetMark.lat, targetMark.lon);
           let relAngle = (brgToMark - player.heading + 360) % 360;
-          // Port side means mark lies to port (left) of the boat heading: 170° ~ 355°
-          const isPortSide = (relAngle >= 170 && relAngle <= 355);
-          const isPortBeamOrQuarter = (relAngle >= 180 && relAngle <= 315);
+          // Strictly abeam/aft-quarter on Port side (185° ~ 305°): rejects boats still approaching mark
+          const isPortAbeamOrQuarter = (relAngle >= 185 && relAngle <= 305);
 
-          // Check if boat is heading towards next waypoint/leg
-          let headingTowardsNext = false;
+          // Check BOTH geometric Port exit sector relative to next mark AND heading alignment toward next leg
+          let inPortExitSector = true;
+          let headingTowardsNext = true;
           const nextLegDef = curCourse.legs.find(l => l.leg === player.leg + 1);
           if (nextLegDef) {
             let nextTargetPos = null;
@@ -2042,14 +2047,19 @@ class GameEngine {
               nextTargetPos = this.raceManager.marks[nextLegDef.markKey];
             }
             if (nextTargetPos) {
+              const exitAxisBrg = getBearing(targetMark.lat, targetMark.lon, nextTargetPos.lat, nextTargetPos.lon);
+              const boatAngleFromMark = getBearing(targetMark.lat, targetMark.lon, player.lat, player.lon);
+              const boatRelToExit = ((boatAngleFromMark - exitAxisBrg + 540) % 360) - 180;
+              inPortExitSector = (boatRelToExit >= 5 && boatRelToExit <= 140);
+
               const brgToNext = getBearing(player.lat, player.lon, nextTargetPos.lat, nextTargetPos.lon);
               let diffNext = Math.abs(player.heading - brgToNext);
               if (diffNext > 180) diffNext = 360 - diffNext;
-              if (diffNext < 85) headingTowardsNext = true;
+              headingTowardsNext = (diffNext <= 75);
             }
           }
 
-          if (isPortSide && (isPortBeamOrQuarter || (distM <= 55.0 && headingTowardsNext))) {
+          if (isPortAbeamOrQuarter && inPortExitSector && headingTowardsNext) {
             // Valid Port Rounding completed!
             player.marksRounded.push(curLegDef.markKey);
             if (!player.stats) player.stats = this._createEmptyPlayerStats();
@@ -2128,8 +2138,8 @@ class GameEngine {
         const allPlayers = Array.from(this.players.values());
         const allFinished = allPlayers.length > 0 && allPlayers.every(p => p.status === 'FINISHED');
         if (this.isDemoMode && player.isDemoHero && !allFinished) {
-          // Safety timer so delayed ghost AI never stalls infinite Demo loop
-          this._scheduleDemoAutoRestart(Math.max((this.demoRestartDelayMs || 4500) + 12000, 18000));
+          // Allow 데모1호 & 데모2호 to finish visibly within 10 minutes before fallback auto-restart
+          this._scheduleDemoAutoRestart(Math.max((this.demoRestartDelayMs || 4500) + 180000, 240000));
         }
         if (allFinished && this.status === 'RACING') {
           this.status = 'FINISHED';

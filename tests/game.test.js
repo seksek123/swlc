@@ -371,6 +371,38 @@ function testCoursesAndHangangBus() {
           assert.strictEqual(p.isGatePenalized, false, `${courseCode}: rounding outside RC must clear Gate penalty`);
         }
 
+        // Strict Port-Rounding negative checks before genuine rounding
+        if (i === 0) {
+          // Approaching Mark 1 from SE (60m before Mark 1, ~313 deg relAngle) must NOT advance leg
+          const seApproach = movePointMeters(targetMark.lat, targetMark.lon, (toM1Brg + 180) % 360, 60);
+          p.heading = 317;
+          p.lat = seApproach.lat;
+          p.lon = seApproach.lon;
+          ge.evaluateGameRules(p, { lat: seApproach.lat, lon: seApproach.lon, time: 450 }, { lat: seApproach.lat, lon: seApproach.lon, time: 460 });
+          assert.strictEqual(p.leg, expectedLegBefore, `${courseCode}: SE approach before Mark 1 must NOT trigger rounding`);
+
+          // Penalized boat at valid exit position must NOT trigger rounding until penalty clears
+          const m2Tmp = ctx.marks.mark2;
+          const hToM2 = getBearing(targetMark.lat, targetMark.lon, m2Tmp.lat, m2Tmp.lon);
+          const exitTestPos = movePointMeters(targetMark.lat, targetMark.lon, (hToM2 + 90) % 360, 25);
+          p.isPenalized = true;
+          p.heading = Math.round(hToM2);
+          p.lat = exitTestPos.lat;
+          p.lon = exitTestPos.lon;
+          ge.evaluateGameRules(p, { lat: exitTestPos.lat, lon: exitTestPos.lon, time: 470 }, { lat: exitTestPos.lat, lon: exitTestPos.lon, time: 480 });
+          assert.strictEqual(p.leg, expectedLegBefore, `${courseCode}: penalized boat must NOT round mark before clearing penalty`);
+          p.isPenalized = false;
+        }
+        if (i === 1) {
+          // Being near Mark 1 (NNE of Mark 2) on Leg 3 must NOT prematurely round Mark 2
+          const nearM1 = ctx.marks.mark1;
+          p.heading = 210;
+          p.lat = nearM1.lat;
+          p.lon = nearM1.lon;
+          ge.evaluateGameRules(p, { lat: nearM1.lat, lon: nearM1.lon, time: 490 }, { lat: nearM1.lat, lon: nearM1.lon, time: 495 });
+          assert.strictEqual(p.leg, expectedLegBefore, `${courseCode}: position near Mark 1 must NOT prematurely round Mark 2`);
+        }
+
         // Next target coordinate for realistic heading check
         const nextMarkKey = marks[i + 1];
         const nextPos = nextMarkKey
@@ -752,9 +784,12 @@ async function testDemoModeEndToEndL1Race() {
 
     // 2. Now simulate Dashboard Demo Remote sending synced GAME_CONTROL inputs at 10Hz over L1 course
     const heroMem = {};
+    const m2Mark = ge.raceManager.marks.mark2;
     let gennakerOnTicks = 0;
     let gennakerOffTicks = 0;
-    let maxTicks = 9000;
+    let illegalPreM2GenTicks = 0;
+    let nearM2GenTicks = 0;
+    let maxTicks = 12000;
 
     for (let tick = 0; tick < maxTicks; tick++) {
       if (ge.status === 'COUNTDOWN_30S' && tick > 0 && tick % 20 === 0) {
@@ -785,9 +820,17 @@ async function testDemoModeEndToEndL1Race() {
       }
 
       ge.updatePhysics(0.05);
-      if (ge.status === 'RACING' && hero.status !== 'FINISHED') {
-        if (hero.isGennakerHoisted) gennakerOnTicks++;
-        else gennakerOffTicks++;
+      if (ge.status === 'RACING') {
+        if (hero.status !== 'FINISHED') {
+          if (hero.isGennakerHoisted) gennakerOnTicks++;
+          else gennakerOffTicks++;
+        }
+        for (const b of [hero, ai1, ai2]) {
+          if (b.status !== 'FINISHED' && b.isGennakerHoisted) {
+            if (b.leg !== 4 && b.leg !== 7) illegalPreM2GenTicks++;
+            if (m2Mark && getDistanceMeters(b.lat, b.lon, m2Mark.lat, m2Mark.lon) < 50) nearM2GenTicks++;
+          }
+        }
       }
 
       if (hero.status === 'FINISHED' && ai1.status === 'FINISHED' && ai2.status === 'FINISHED') {
@@ -835,6 +878,15 @@ async function testDemoModeEndToEndL1Race() {
       `리모콘호 (${hero.elapsedSeconds}s) must finish faster than 데모1호 (${ai1.elapsedSeconds}s) & 데모2호 (${ai2.elapsedSeconds}s)`
     );
     assert.ok(gennakerOnTicks > 10 && gennakerOffTicks > 10, '리모콘호 must deploy gennaker downwind and drop upwind');
+    assert.strictEqual(illegalPreM2GenTicks, 0, `Gennaker must NEVER hoist outside Legs 4/7 (got ${illegalPreM2GenTicks} ticks)`);
+    assert.strictEqual(nearM2GenTicks, 0, `Gennaker must NEVER hoist within 50m of Mark 2 before exiting (got ${nearM2GenTicks} ticks)`);
+    for (const b of [hero, ai1, ai2]) {
+      assert.strictEqual(b.status, 'FINISHED', `${b.name} must finish Demo L1 race`);
+      assert.ok(
+        parseFloat(b.elapsedSeconds) > 0 && parseFloat(b.elapsedSeconds) < 600,
+        `${b.name} must finish under 10 minutes (< 600s), got ${b.elapsedSeconds}s`
+      );
+    }
     assert.ok(ai1.leg >= 4 || ai1.status === 'FINISHED', `AI-1 must actively progress through L1 (leg=${ai1.leg})`);
     assert.ok(ai2.leg >= 4 || ai2.status === 'FINISHED', `AI-2 must actively progress through L1 (leg=${ai2.leg})`);
 
@@ -867,6 +919,99 @@ async function testDemoModeEndToEndL1Race() {
   }
 
   console.log('✓ Demo Mode infinite L1 race loop (remote-only hero #1 + ghost AI rivals + clean exit) verified');
+}
+
+async function testDemoMarkTouchRecovery() {
+  const ctx = new CourseContext();
+  const ge = new GameEngine(ctx, () => {});
+  try {
+    ge.startDemoMode({ countdownSeconds: 4, restartDelayMs: 999999 });
+    ge.stopPhysicsLoop();
+    if (ge.countdownInterval) {
+      clearInterval(ge.countdownInterval);
+      ge.countdownInterval = null;
+    }
+
+    const hero = ge.players.get('demo_hero');
+    const ai1 = ge.players.get('demo_ai_1');
+    const m1 = ge.raceManager.marks.mark1;
+    const heroMem = {};
+    let penaltyInjected = false;
+    let penaltyCleared = false;
+    let roundedBeforeClear = false;
+
+    for (let tick = 0; tick < 12000; tick++) {
+      if (ge.status === 'COUNTDOWN_30S' && tick > 0 && tick % 20 === 0) {
+        ge.countdownSeconds--;
+        if (ge.countdownSeconds <= 0) {
+          ge.triggerStartGun();
+        }
+      }
+
+      if (tick % 2 === 0 && hero.status !== 'FINISHED') {
+        const plan = computeDemoAutopilotControls(hero, {
+          gameStatus: ge.status,
+          countdownSeconds: ge.countdownSeconds,
+          courseType: ge.courseType,
+          windDirection: ge.windDirection,
+          windSpeed: ge.windSpeed,
+          marks: ge.raceManager.marks,
+          hangangBuses: ge.hangangBuses,
+          players: Array.from(ge.players.values()),
+          memory: heroMem
+        });
+        ge.updatePlayerControl('demo_hero', {
+          rudderAngle: plan.rudderAngle,
+          mainSheetAngle: plan.mainSheetAngle,
+          jibSheetAngle: plan.jibSheetAngle,
+          isGennakerHoisted: plan.isGennakerHoisted
+        });
+      }
+
+      if (!penaltyInjected && ge.status === 'RACING' && ai1.leg === 2 && m1) {
+        const dM1 = getDistanceMeters(ai1.lat, ai1.lon, m1.lat, m1.lon);
+        if (dM1 <= 55) {
+          penaltyInjected = true;
+          ai1.isPenalized = true;
+          ai1.penaltyTargetDeg = 360;
+          ai1.penaltySignedDeg = 0;
+          ai1.penaltyRotatedDeg = 0;
+          ai1.markTouchReason = 'RRS 제31조 마크 터치 (Mark 1)';
+          ai1.lastHeadingFloat = ai1.headingFloat !== undefined ? ai1.headingFloat : ai1.heading;
+          ge.syncPenaltyState(ai1);
+        }
+      }
+
+      ge.updatePhysics(0.05);
+
+      if (penaltyInjected && !penaltyCleared) {
+        if (ai1.isPenalized) {
+          if (ai1.leg !== 2 || ai1.marksRounded.length > 0) {
+            roundedBeforeClear = true;
+          }
+        } else {
+          penaltyCleared = true;
+        }
+      }
+
+      if (ai1.status === 'FINISHED') break;
+    }
+
+    assert.strictEqual(penaltyInjected, true, 'Must reach Mark 1 zone on Leg 2 to inject RRS-31 test penalty');
+    assert.strictEqual(penaltyCleared, true, '데모1호 must complete its 360° penalty turn after Mark 1 foul');
+    assert.strictEqual(roundedBeforeClear, false, 'Penalized boat must NOT advance Leg 2 -> Leg 3 before clearing 360° penalty');
+    assert.deepStrictEqual(
+      ai1.marksRounded,
+      ['mark1', 'mark2', 'mark4', 'mark1', 'mark2'],
+      `데모1호 must still round all L1 marks on Port in order after penalty recovery (got ${JSON.stringify(ai1.marksRounded)})`
+    );
+    assert.strictEqual(ai1.status, 'FINISHED', '데모1호 must finish after recovering from mark-touch penalty');
+    assert.ok(parseFloat(ai1.elapsedSeconds) < 600, `데모1호 post-penalty finish must stay < 600s (got ${ai1.elapsedSeconds}s)`);
+    console.log(`✓ Demo Mode RRS-31 Mark-1 touch 360° recovery -> true Port rounding -> finish (${ai1.elapsedSeconds}s) verified`);
+  } finally {
+    ge.stopDemoMode();
+    ge.destroy();
+  }
 }
 
 function testDashboardAndRemoteHygiene() {
@@ -1050,6 +1195,7 @@ async function run() {
   testWorldSailingVisualCollisions();
   testCoachBriefingEngine();
   await testDemoModeEndToEndL1Race();
+  await testDemoMarkTouchRecovery();
   await testLiveGameServer();
   testDashboardAndRemoteHygiene();
   console.log('\n>>> ALL YACHT_RACE_GAME VERIFICATION TESTS PASSED (100%)! <<<\n');

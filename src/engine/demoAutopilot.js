@@ -46,7 +46,7 @@
       gennakerDropTwa: 79,
       tackHysteresisDeg: 30,
       minTackTicks: 62,
-      roundingMarginM: 48,
+      roundingMarginM: 45,
       preStartPushSec: 3.6,
       reactionAlpha: 0.75
     },
@@ -54,9 +54,9 @@
       code: 'UPPER_MID',
       label: '데모1호',
       useIdealLayline: false,
-      beatAngleDeg: 49,
-      trimBiasMain: 20,
-      trimBiasJib: 18,
+      beatAngleDeg: 48,
+      trimBiasMain: 16,
+      trimBiasJib: 14,
       trimWobbleAmp: 2,
       rudderGain: 0.58,
       rudderKd: 0.22,
@@ -66,7 +66,7 @@
       gennakerDropTwa: 88,
       tackHysteresisDeg: 34,
       minTackTicks: 54,
-      roundingMarginM: 54,
+      roundingMarginM: 48,
       preStartPushSec: 2.8,
       reactionAlpha: 0.55
     },
@@ -75,18 +75,18 @@
       label: '데모2호',
       useIdealLayline: false,
       beatAngleDeg: 50,
-      trimBiasMain: 28,
-      trimBiasJib: 26,
+      trimBiasMain: 22,
+      trimBiasJib: 20,
       trimWobbleAmp: 3,
       rudderGain: 0.52,
       rudderKd: 0.20,
       maxRudder: 18,
       emergencyMaxRudder: 28,
-      gennakerHoistTwa: 124,
-      gennakerDropTwa: 98,
+      gennakerHoistTwa: 112,
+      gennakerDropTwa: 94,
       tackHysteresisDeg: 38,
       minTackTicks: 60,
-      roundingMarginM: 60,
+      roundingMarginM: 52,
       preStartPushSec: 2.8,
       reactionAlpha: 0.50
     }
@@ -443,6 +443,7 @@
     const rc = marks.rc || null;
     const pin = marks.pin || null;
     const m1 = marks.mark1 || null;
+    const m2 = marks.mark2 || null;
     const m4 = marks.mark4 || null;
 
     const currentHeading = Number.isFinite(player.heading) ? player.heading : twd;
@@ -489,12 +490,44 @@
       return buildResult(0, 68, 60, false, '🏆 완주 완료 · 세일 풀기', 'main', currentHeading);
     }
 
-    // 2. Active 360° penalty turn (fallback if fouled externally): steady port turn
+    // 2. Active 360° penalty turn: clear nav memory & spin cleanly away from nearby mark
     if (player.isPenalized) {
       mem.smoothedBrg = undefined;
-      const dropGen = currentTwa < 88 ? false : !!player.isGennakerHoisted;
-      return buildResult(-28, optNow.mainSheetAngle, optNow.jibSheetAngle, dropGen, '🔄 360° 페널티 회전 해소', 'rudder', currentHeading - 60);
+      mem.preferredTack = null;
+      mem.preferredGybe = null;
+      mem.noGoExitTack = null;
+      mem.lastTackTick = -999;
+      if (!mem.penaltyTurnSign) {
+        let nearestMk = null;
+        let nearestDist = Infinity;
+        for (const k of ['mark1', 'mark2', 'mark4', 'rc', 'pin']) {
+          const mk = marks[k];
+          if (!mk) continue;
+          const d = getDistanceM(player.lat, player.lon, mk.lat, mk.lon);
+          if (d < nearestDist) {
+            nearestDist = d;
+            nearestMk = mk;
+          }
+        }
+        if (nearestMk && nearestDist < 65) {
+          const relMk = ((getBearingDeg(player.lat, player.lon, nearestMk.lat, nearestMk.lon) - currentHeading + 360) % 360);
+          mem.penaltyTurnSign = relMk >= 180 ? 1 : -1;
+        } else {
+          mem.penaltyTurnSign = -1;
+        }
+      }
+      return buildResult(
+        mem.penaltyTurnSign * 32,
+        optNow.mainSheetAngle,
+        optNow.jibSheetAngle,
+        false,
+        '🔄 360° 페널티 회전 해소',
+        'rudder',
+        currentHeading + mem.penaltyTurnSign * 60,
+        true
+      );
     }
+    mem.penaltyTurnSign = null;
 
     const startMid = (rc && pin) ? { lat: (rc.lat + pin.lat) / 2, lon: (rc.lon + pin.lon) / 2 } : { lat: player.lat, lon: player.lon };
     const slotFrac = tierKey === 'ELITE' ? 0.24 : (tierKey === 'UPPER_MID' ? 0.44 : 0.16);
@@ -634,30 +667,41 @@
         targetPt = gateDetourWp;
         actionHint = player.isGatePenalized ? '⚠️ 게이트 외곽 회항 해소' : '🚧 스타트 게이트 외곽 우회';
       } else {
-        // Continuous Smooth Counter-Clockwise Tangent Mark Rounding (44-56m concentric radii)
+        // Strict Counter-Clockwise Port-Side Mark Rounding (keeps mark on left until clean exit sector)
         const R = profile.roundingMarginM;
         const brgFromMark = getBearingDeg(tm.lat, tm.lon, player.lat, player.lon);
 
-        if (distM > R + 18) {
+        if (targetKey === 'mark1' && distM <= R + 16 && signedAngleDiff(brgFromMark, normDeg(twd + 45)) > 35) {
+          targetPt = projectMeters(tm, normDeg(twd + 60), R + 10);
+          actionHint = '⬆️ Mark 1 풍상 어프로치';
+        } else if (distM > R + 16) {
           const alphaDeg = Math.acos(clamp(R / distM, -1, 1)) * 180 / Math.PI;
           const tangentBrg = normDeg(brgFromMark - alphaDeg);
           targetPt = projectMeters(tm, tangentBrg, R);
           actionHint = targetKey === 'mark1' ? '⬆️ Mark 1 풍상 접근' : (targetKey === 'mark2' ? '⚡ Mark 2 리치 접근' : '⬇️ Mark 4 풍하 접근');
         } else {
-          const relMarkFromNext = nextWaypointAfterTarget
-            ? normDeg(getBearingDeg(player.lat, player.lon, tm.lat, tm.lon) - getBearingDeg(player.lat, player.lon, nextWaypointAfterTarget.lat, nextWaypointAfterTarget.lon))
-            : 270;
+          const exitAxisBrg = nextWaypointAfterTarget
+            ? getBearingDeg(tm.lat, tm.lon, nextWaypointAfterTarget.lat, nextWaypointAfterTarget.lon)
+            : normDeg(brgFromMark - 90);
+          const boatRelToExit = signedAngleDiff(brgFromMark, exitAxisBrg);
           const clearSegmentDist = nextWaypointAfterTarget ? pointToSegmentDistM(tm, player, nextWaypointAfterTarget) : 999;
           const exitBrg = getBearingDeg(player.lat, player.lon, (nextWaypointAfterTarget || tm).lat, (nextWaypointAfterTarget || tm).lon);
-          const headingAligned = absAngleDiff(currentHeading, exitBrg) < 62;
+          const headingAligned = absAngleDiff(currentHeading, exitBrg) < 68;
 
-          if (nextWaypointAfterTarget && distM <= 68 && relMarkFromNext >= 182 && relMarkFromNext <= 328 && headingAligned && clearSegmentDist >= 42) {
+          if (
+            nextWaypointAfterTarget &&
+            distM <= 68 &&
+            boatRelToExit >= 18 &&
+            boatRelToExit <= 122 &&
+            clearSegmentDist >= 36 &&
+            headingAligned
+          ) {
             targetPt = nextWaypointAfterTarget;
             actionHint = '↪️ 좌현 마크 회항 완료!';
           } else {
-            const leadBrg = normDeg(brgFromMark - 40);
+            const leadBrg = normDeg(brgFromMark - 48);
             targetPt = projectMeters(tm, leadBrg, R);
-            actionHint = '🔄 마크 좌현 부드러운 선회';
+            actionHint = '🔄 마크 좌현 회전';
           }
         }
       }
@@ -712,7 +756,7 @@
         }
       } else if (profile.useIdealLayline && targetKey === 'mark1' && marks.mark1 && distToGoalMark > profile.roundingMarginM + 18) {
         // Textbook Ideal Layline Geometry for 리모콘호 (with minTackTicks anti-oscillation guard)
-        const m1Entry = projectMeters(marks.mark1, normDeg(twd + 90), profile.roundingMarginM);
+        const m1Entry = projectMeters(marks.mark1, normDeg(twd + 72), profile.roundingMarginM + 12);
         const brgToEntry = getBearingDeg(player.lat, player.lon, m1Entry.lat, m1Entry.lon);
         const relToWind = signedAngleDiff(brgToEntry, twd);
         const layDeg = profile.beatAngleDeg - (profile.laylineTackLeadDeg || 3.5);
@@ -849,7 +893,7 @@
       }
     }
 
-    // 9. Strong Visual Buoy Clearance Buffer (42m > 27.5m hull-buoy contact radius, strictly < 48m rounding radius)
+    // 9. Strong Visual Buoy Clearance Buffer (41m > 27.5m hull-buoy contact radius, strictly < 45m rounding radius)
     const avoidKeys = (curLeg === 1)
       ? ['rc', 'pin', 'mark1']
       : (curLeg >= 7 ? ['mark1', 'mark2', 'mark4'] : ['mark1', 'mark2', 'mark4', 'rc', 'pin']);
@@ -858,12 +902,12 @@
         const mk = marks[k];
         if (!mk) continue;
         const dm = getDistanceM(player.lat, player.lon, mk.lat, mk.lon);
-        if (dm < 42) {
+        if (dm < 41) {
           const away = getBearingDeg(mk.lat, mk.lon, player.lat, player.lon);
           const safeTangent = dm < 34
             ? keepOutOfNoGo(away, twd, 44, normDeg(away + 180))
             : keepOutOfNoGo(normDeg(away - 52), twd, 44, normDeg(desiredBrg + 180));
-          const blend = clamp((44 - dm) / 14, 0.58, 0.98);
+          const blend = clamp((43 - dm) / 13, 0.58, 0.98);
           desiredBrg = normDeg(desiredBrg + signedAngleDiff(safeTangent, desiredBrg) * blend);
           isEmergencySteering = true;
         }
@@ -932,11 +976,13 @@
     // 10. Smooth PD-Damped Rudder Command
     const rudderAngle = computePdRudder(desiredBrg, isEmergencySteering);
 
-    // 11. Gennaker Hoist / Drop Decision (drop early 125m before Mark 4 for crisp controlled rounding)
+    // 11. Gennaker Hoist / Drop Decision (strictly ONLY after clearing Mark 2 into Leg 4/7; drop 125m before Mark 4)
     const prevGen = !!player.isGennakerHoisted;
+    const isDownwindAfterMark2 = (curLeg === 4 || curLeg === 7);
+    const clearedMark2 = !m2 || getDistanceM(player.lat, player.lon, m2.lat, m2.lon) >= 55;
     const approachingMark4 = (curLeg === 4 && m4 && getDistanceM(player.lat, player.lon, m4.lat, m4.lon) < 125);
     let isGennakerHoisted = prevGen;
-    if (gameStatus !== 'RACING' || approachingMark4 || easeSailsForYield) {
+    if (gameStatus !== 'RACING' || !isDownwindAfterMark2 || !clearedMark2 || approachingMark4 || easeSailsForYield) {
       isGennakerHoisted = false;
     } else if (!prevGen && currentTwa >= profile.gennakerHoistTwa && desiredTwa >= profile.gennakerHoistTwa - 8) {
       isGennakerHoisted = true;
