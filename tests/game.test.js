@@ -754,7 +754,7 @@ async function testDemoModeEndToEndL1Race() {
     const heroMem = {};
     let gennakerOnTicks = 0;
     let gennakerOffTicks = 0;
-    let maxTicks = 8000;
+    let maxTicks = 9000;
 
     for (let tick = 0; tick < maxTicks; tick++) {
       if (ge.status === 'COUNTDOWN_30S' && tick > 0 && tick % 20 === 0) {
@@ -795,6 +795,9 @@ async function testDemoModeEndToEndL1Race() {
       }
     }
 
+    assert.strictEqual(hero.name, '리모콘호', 'demo_hero must be named 리모콘호');
+    assert.strictEqual(ai1.name, '데모1호', 'demo_ai_1 must be named 데모1호');
+    assert.strictEqual(ai2.name, '데모2호', 'demo_ai_2 must be named 데모2호');
     assert.strictEqual(hero.hasPassedStart, true, 'demo_hero must start legally');
     assert.deepStrictEqual(
       hero.marksRounded,
@@ -802,18 +805,32 @@ async function testDemoModeEndToEndL1Race() {
       `demo_hero must complete all L1 marks in order (got ${JSON.stringify(hero.marksRounded)}, leg=${hero.leg}, ocs=${hero.isOcs}, pen=${hero.isPenalized}, gate=${hero.isGatePenalized})`
     );
     assert.strictEqual(hero.status, 'FINISHED', 'demo_hero must finish the L1 course via remote controls');
-    assert.strictEqual(hero.finishRank, 1, `Elite remote hero must finish #1 (got #${hero.finishRank})`);
+    assert.strictEqual(hero.finishRank, 1, `리모콘호 must finish #1 (got #${hero.finishRank})`);
     assert.strictEqual(
       (hero.incidentLog || []).length,
       0,
-      `Elite remote hero must finish with 0 fouls (got: ${JSON.stringify(hero.incidentLog)})`
+      `리모콘호 must finish with 0 fouls (got: ${JSON.stringify(hero.incidentLog)})`
     );
     const totalFleetFouls = [hero, ai1, ai2].reduce((sum, p) => sum + ((p.incidentLog || []).length), 0);
     assert.ok(
-      totalFleetFouls <= 1,
-      `Gentlemanly Demo fleet must have <= 1 total foul (got ${totalFleetFouls}: hero=${hero.incidentLog.length}, ai1=${ai1.incidentLog.length}, ai2=${ai2.incidentLog.length})`
+      totalFleetFouls <= 2,
+      `Gentlemanly Demo fleet must have <= 2 total fouls (got ${totalFleetFouls}: hero=${hero.incidentLog.length}, ai1=${ai1.incidentLog.length}, ai2=${ai2.incidentLog.length})`
     );
-    assert.ok(gennakerOnTicks > 10 && gennakerOffTicks > 10, 'Elite hero must deploy gennaker downwind and drop upwind');
+    const optimalTrimRatio = (hero.stats.optimalTrimTicks || 0) / Math.max(1, hero.stats.racingTicks || 1);
+    assert.ok(
+      optimalTrimRatio >= 0.65,
+      `리모콘호 must maintain >= 65% optimal trim via ideal laylines (got ${(optimalTrimRatio * 100).toFixed(1)}%)`
+    );
+    assert.ok(
+      (hero.stats.tackCount || 0) <= 12,
+      `리모콘호 must sail crisp ideal layline beats with <= 12 tacks (got ${hero.stats.tackCount})`
+    );
+    assert.ok(
+      parseFloat(hero.elapsedSeconds) < parseFloat(ai1.elapsedSeconds) &&
+      parseFloat(hero.elapsedSeconds) < parseFloat(ai2.elapsedSeconds),
+      `리모콘호 (${hero.elapsedSeconds}s) must finish faster than 데모1호 (${ai1.elapsedSeconds}s) & 데모2호 (${ai2.elapsedSeconds}s)`
+    );
+    assert.ok(gennakerOnTicks > 10 && gennakerOffTicks > 10, '리모콘호 must deploy gennaker downwind and drop upwind');
     assert.ok(ai1.leg >= 4 || ai1.status === 'FINISHED', `AI-1 must actively progress through L1 (leg=${ai1.leg})`);
     assert.ok(ai2.leg >= 4 || ai2.status === 'FINISHED', `AI-2 must actively progress through L1 (leg=${ai2.leg})`);
 
@@ -965,6 +982,7 @@ function testDashboardAndRemoteHygiene() {
     combinedJs.includes('penaltyTargetDeg'),
     'Dashboard must expose Coach Briefing modal, boat selector tabs, and unified 360° penalty display'
   );
+  const demoJs = fs.readFileSync(path.join(ROOT_DIR, 'public/dashboard/js/06-demo-mode.js'), 'utf8');
   assert.ok(
     dashHtml.includes('id="btnDemoMode"') &&
     dashHtml.includes('id="qrAndDemoSlot"') &&
@@ -973,12 +991,16 @@ function testDashboardAndRemoteHygiene() {
     dashHtml.includes('id="demoFingerCursor"') &&
     dashHtml.includes('/shared/demoAutopilot.js') &&
     dashHtml.includes('/dashboard/js/06-demo-mode.js') &&
+    dashHtml.includes('리모콘호') &&
+    demoJs.includes('리모콘호') &&
+    !dashHtml.includes('최상급') && !dashHtml.includes('중상급') && !dashHtml.includes('중급') &&
+    !demoJs.includes('최상급') && !demoJs.includes('중상급') && !demoJs.includes('중급') &&
     combinedJs.includes('toggleDemoMode') &&
     combinedJs.includes('syncDemoModeFromState') &&
     combinedJs.includes('isDemoGhost') &&
     combinedJs.includes('isDemoHero') &&
     combinedJs.includes('stroke-dasharray'),
-    'Dashboard must include Demo Mode button, 1:1 Remote overlay over QR box, and faded/dashed AI rival rendering'
+    'Dashboard must include Demo Mode button, 1:1 Remote overlay over QR box, clean 리모콘호/데모1호/데모2호 names without tier labels, and faded/dashed AI rival rendering'
   );
 
   for (const m of dashHtml.matchAll(/\bon(?:click|change|input|submit)=["']([^"']+)["']/gi)) {

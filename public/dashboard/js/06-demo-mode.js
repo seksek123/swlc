@@ -128,7 +128,7 @@ function toggleDemoRemoteAuto() {
   const badge = document.getElementById('demoActionBadge');
   if (badge) {
     badge.textContent = demoAutoEnabled
-      ? '🤖 최상급 자동 시연 모드 활성 (리모콘 1:1 동기화)'
+      ? '🤖 자동 시연 모드 활성 (리모콘 1:1 동기화)'
       : '🖐️ 수동 조종 모드 (리모콘을 직접 조작하세요!)';
   }
 }
@@ -488,7 +488,7 @@ function syncDemoModeFromState(state) {
   const elTrim = document.getElementById('demoRemTrimBadge');
   const elAdvice = document.getElementById('demoGennakerAdvice');
 
-  if (elName) elName.textContent = hero.name || '최상급 리모콘호';
+  if (elName) elName.textContent = hero.name || '리모콘호';
   if (elRank) elRank.textContent = `#${hero.finishRank || hero.rank || 1}`;
   if (elSpeed) elSpeed.textContent = (hero.speedKnots !== undefined ? hero.speedKnots : 0).toFixed(1);
   if (elPos) elPos.textContent = hero.pointOfSail || '풍상';
