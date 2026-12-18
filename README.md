@@ -1,6 +1,6 @@
 # ⛵ 서울수상레포츠센터 멀티플레이어 요트 레이스 게임 (swlc)
 
-> **v0.1.9 · J/80 세일링 물리 엔진 × World Sailing RRS 판정 × 모바일 QR 리모콘 × 자동 데모 모드**  
+> **v0.2.0 · J/80 세일링 물리 엔진 × World Sailing RRS 판정 × 모바일 QR 리모콘 × 자동 데모 모드**  
 > 한강 난지 특설 수역(가양대교 ↔ 월드컵대교)에서 스마트폰을 실제 요트 조종기(`/remote`)로 삼아 실시간 멀티플레이어 요트 레이스를 즐길 수 있는 독립형 Node.js 게임 플랫폼입니다.
 
 ---
@@ -14,6 +14,7 @@
   - **제네이커(Gennaker) 공기역학**: 풍하 주행(`TWA >= 85°`) 전개 시 속도 `+30%` 가속(최대 `20.5kts`), 풍상 구간 전개 시 페널티 감속.
 - **한강 수역 및 시각 레이어**:
   - 동적 **바람 흐름 화살표 레이어**(50% 반투명·선명한 벡터 표시).
+  - **나침반 드래그 360° 경기장 회전**: 대시보드 우측 **실시간 풍향/풍속** 팝업의 나침반을 마우스 드래그 또는 휠로 돌리면 한강 안전 수역(`>= 65m` 이격)을 유지한 채 전체 5개 부표·코스 가이드라인·대기 선박·바람 방향이 함께 회전하며 `↺ 기본` 버튼 또는 더블클릭으로 `317°` 기본 방향으로 복원됩니다.
   - **교량 하부 통과 레이어링**: 모든 경기정·한강버스가 월드컵대교·가양대교 다리 아래(`bridgeDeckPane`)를 지나가도록 z-index/Pane 분리.
   - **0.25 단위 4배 정밀 줌**, 투명 배경 UI 패널(경기장 시야 극대화), 기본 항적 OFF(200m 꼬리 표시) / 전체 항적 ON 토글.
 
@@ -180,13 +181,14 @@ swlc/
 | `POST /api/game/demo/start` / `stop` | 운영자 (로컬 / ADMIN_KEY) | 무한 데모 모드 시작 / 종료 |
 | `POST /api/game/course` | 운영자 (로컬 / ADMIN_KEY) | 코스 변경 (`L1` / `L2`) |
 | `POST /api/game/wind` | 운영자 (로컬 / ADMIN_KEY) | 풍속 설정 (`{ speedKnots }`) |
+| `POST /api/game/course-direction` | 운영자 (로컬 / ADMIN_KEY) | 나침반 드래그로 5개 부표 경기장 전체 방향(0°~359°) 회전 또는 기본값(`317°`) 복원 |
 | `POST /api/game/trail-mode` | 운영자 (로컬 / ADMIN_KEY) | 전체 항적 토글 (`{ isFullTrailMode }`) |
 | `POST /api/game/spawn-bus` | 운영자 (로컬 / ADMIN_KEY) | 한강버스 수동 스폰 |
 | `POST /api/marks` | 운영자 (로컬 / ADMIN_KEY) | 대기 상태에서 마크 좌표 이동 |
 
 ### 주요 WebSocket 메시지
 - **서버 → 클라이언트**: `SERVER_VERSION`, `TUNNEL_STATUS`, `ADMIN_AUTH_RESULT`, `GAME_STATE_UPDATE`, `GAME_TICK_DELTA` / `GAME_COUNTDOWN_SYNC`, `GAME_LEG_ADVANCE`, `GAME_FINISH_EVENT`, `GAME_ALL_FINISHED`, `GAME_PENALTY_ALERT`, `GAME_PENALTY_CLEARED`, `BUS_PENALTY_EVENT`, `MARKS_UPDATED`, `TRAIL_MODE_UPDATE`
-- **클라이언트 → 서버**: `GAME_JOIN`, `GAME_CONTROL`, `GAME_LEAVE`, `ADMIN_AUTH`, `ADMIN_LOGOUT`, (운영자 전용: `GAME_START`, `GAME_STOP`, `GAME_RESET`, `SET_COURSE_TYPE` / `GAME_SET_COURSE`, `SET_TRAIL_MODE`)
+- **클라이언트 → 서버**: `GAME_JOIN`, `GAME_CONTROL`, `GAME_LEAVE`, `ADMIN_AUTH`, `ADMIN_LOGOUT`, (운영자 전용: `GAME_START`, `GAME_STOP`, `GAME_RESET`, `SET_COURSE_TYPE` / `GAME_SET_COURSE`, `SET_TRAIL_MODE`, `SET_COURSE_DIRECTION`)
 
 ---
 
@@ -219,3 +221,4 @@ npm run bump
 | **v0.1.7** | Render·원격 태블릿 운영을 위한 선택형 `ADMIN_KEY` 운영자 PIN 인증 추가 (`localhost` 무인증 운영 100% 유지) |
 | **v0.1.8** | 서버 버전 업그레이드 감지 시 열려 있는 대시보드·모바일 리모콘 자동 새로고침(`SERVER_VERSION` + `no-cache`) |
 | **v0.1.9** | 프로젝트·패키지·GitHub·로컬 경로 명칭을 `swlc`(`swlc.onrender.com`)로 통합 변경 |
+| **v0.2.0** | 실시간 풍향/풍속 팝업 내 나침반 드래그·휠 조작으로 360° 경기장 방향 회전 및 한강 수역 안전 보정 추가 |

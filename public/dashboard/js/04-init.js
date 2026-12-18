@@ -238,7 +238,7 @@ function handleGameStateUpdate(state) {
   hydrateDeltaTrails(state.hangangBuses, gameBusTrailCache, 100);
 
   if (state.wind) {
-    if (state.wind.direction !== undefined) {
+    if (state.wind.direction !== undefined && (typeof isDraggingCompass === 'undefined' || !isDraggingCompass)) {
       TRUE_WIND_FROM = state.wind.direction;
       BASE_WIND_FROM = state.wind.direction;
     }
@@ -309,8 +309,9 @@ function handleGameStateUpdate(state) {
     updateGameCourseUI(state.courseType);
     drawGameCourseGuideLine(state.courseType);
   }
-  if (state.marks) {
+  if (state.marks && (typeof isDraggingCompass === 'undefined' || !isDraggingCompass)) {
     renderMarks(state.marks);
+    drawGameCourseGuideLine();
   }
   if (state.players) {
     renderGamePlayers(state.players);

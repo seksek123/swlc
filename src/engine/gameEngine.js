@@ -1141,6 +1141,33 @@ class GameEngine {
   }
 
   /**
+   * Align waiting/stopped boats cleanly behind the rotated start line along the updated wind axis.
+   */
+  repositionWaitingPlayers() {
+    this.windDirection = this.getCalculatedWindDirection();
+    if (this.status !== 'WAITING' && this.status !== 'STOPPED') {
+      return;
+    }
+
+    let idx = 0;
+    const total = this.players.size;
+    const now = Date.now();
+    for (const p of this.players.values()) {
+      const spawn = this.get30mRearSpawnPosition(idx, total);
+      p.lat = spawn.lat;
+      p.lon = spawn.lon;
+      p.heading = spawn.heading;
+      p.headingFloat = spawn.heading;
+      p.lastHeading = spawn.heading;
+      p.lastHeadingFloat = spawn.heading;
+      p.tack = getTackFromHeading(spawn.heading, this.windDirection);
+      p.trail = [{ lat: spawn.lat, lon: spawn.lon, time: now }];
+      idx++;
+    }
+    this.calculateLiveRankings();
+  }
+
+  /**
    * Stop / Pause game execution
    */
   stopGame() {

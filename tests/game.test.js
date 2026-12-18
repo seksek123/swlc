@@ -128,7 +128,31 @@ function testCourseContextAndShore() {
 
     const ctx2 = new CourseContext({ marksFile: marksPath });
     assert.strictEqual(ctx2.marks.mark1.lat, 37.5640);
-    console.log('✓ CourseContext & isomorphic hanRiverShore verified');
+
+    // 3. Rigid course rotation via compass across 8 directions + Han River safety + reset
+    const rotCtx = new CourseContext();
+    const baseRcPinDist = getDistanceMeters(rotCtx.marks.rc.lat, rotCtx.marks.rc.lon, rotCtx.marks.pin.lat, rotCtx.marks.pin.lon);
+    const baseM1M4Dist = getDistanceMeters(rotCtx.marks.mark1.lat, rotCtx.marks.mark1.lon, rotCtx.marks.mark4.lat, rotCtx.marks.mark4.lon);
+    for (const deg of [0, 45, 90, 135, 180, 225, 270, 317.2]) {
+      const rotated = rotCtx.rotateCourse(deg, { persist: false });
+      assert.ok(rotated && rotated.marks);
+      const actualBearing = rotCtx.calculateWindDirection();
+      const diff = Math.abs(((actualBearing - deg + 540) % 360) - 180);
+      assert.ok(diff <= 0.35, `Rotated bearing for ${deg}° must match within 0.35° (got ${actualBearing}°)`);
+      const rcPinDist = getDistanceMeters(rotCtx.marks.rc.lat, rotCtx.marks.rc.lon, rotCtx.marks.pin.lat, rotCtx.marks.pin.lon);
+      const m1M4Dist = getDistanceMeters(rotCtx.marks.mark1.lat, rotCtx.marks.mark1.lon, rotCtx.marks.mark4.lat, rotCtx.marks.mark4.lon);
+      assert.ok(Math.abs(rcPinDist - baseRcPinDist) <= 1.0, `RC-Pin width must stay rigid at ${deg}°`);
+      assert.ok(Math.abs(m1M4Dist - baseM1M4Dist) <= 1.0, `M1-M4 course length must stay rigid at ${deg}°`);
+      for (const k of ['rc', 'pin', 'mark1', 'mark2', 'mark4']) {
+        const obs = hanShoreNode.getDistanceToLandObstacleM(rotCtx.marks[k].lat, rotCtx.marks[k].lon);
+        assert.ok(obs.distM >= 55.0, `Rotated mark ${k} at ${deg}° must stay in safe water (>=55m), got ${obs.distM.toFixed(1)}m (${obs.name})`);
+      }
+    }
+    const baseDefaultM1Lat = new CourseContext().marks.mark1.lat;
+    rotCtx.resetDefaultMarks();
+    assert.strictEqual(rotCtx.marks.mark1.lat, baseDefaultM1Lat, 'resetDefaultMarks must restore exact default coordinates');
+
+    console.log('✓ CourseContext rotation (360° river-safe rigid transform) & isomorphic hanRiverShore verified');
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
@@ -222,6 +246,21 @@ async function testLiveGameServer() {
     const trailRes = await httpRequest(port, 'POST', '/api/game/trail-mode', { isFullTrailMode: true });
     assert.strictEqual(trailRes.status, 200);
     assert.strictEqual(trailRes.json.isFullTrailMode, true);
+
+    // 4a. Compass course-direction rotation REST API & player alignment
+    const rotRemoteDenied = await httpRequest(port, 'POST', '/api/game/course-direction', { directionDeg: 90 }, { 'x-forwarded-for': '8.8.8.8' });
+    assert.strictEqual(rotRemoteDenied.status, 403);
+
+    const rot90 = await httpRequest(port, 'POST', '/api/game/course-direction', { directionDeg: 90 });
+    assert.strictEqual(rot90.status, 200);
+    assert.ok(Math.abs(((rot90.json.windDirection - 90 + 540) % 360) - 180) <= 0.5, `Expected ~90° windDirection, got ${rot90.json.windDirection}`);
+    const stAfterRot = await httpRequest(port, 'GET', '/api/game/state');
+    const pLiveAfterRot = stAfterRot.json.players.find(p => p.id === 'p-live');
+    assert.ok(pLiveAfterRot && Math.abs(((pLiveAfterRot.heading - 90 + 540) % 360) - 180) <= 2, 'Waiting boat heading must rotate with course');
+
+    const rotReset = await httpRequest(port, 'POST', '/api/game/course-direction', { resetDefault: true });
+    assert.strictEqual(rotReset.status, 200);
+    assert.ok(Math.abs(((rotReset.json.windDirection - 317.2 + 540) % 360) - 180) <= 0.5);
 
     // 4b. Post-race/live Coach Briefing endpoint
     const briefRes = await httpRequest(port, 'GET', '/api/game/briefing');
@@ -382,6 +421,11 @@ async function testAdminKeyAuthServer() {
     assert.strictEqual(remDemoStop.status, 200);
     assert.strictEqual(remDemoStop.json.isDemoMode, false);
 
+    const remRotOk = await httpRequest(port, 'POST', '/api/game/course-direction', { directionDeg: 45 }, remAuthHeaders);
+    assert.strictEqual(remRotOk.status, 200);
+    assert.ok(Math.abs(((remRotOk.json.windDirection - 45 + 540) % 360) - 180) <= 0.5);
+    await httpRequest(port, 'POST', '/api/game/course-direction', { resetDefault: true }, remAuthHeaders);
+
     // 5. Remote WebSocket ADMIN_AUTH handshake & admin command authorization
     const { ws, messages } = await connectWs(port, remoteHeaders);
     try {
@@ -405,9 +449,13 @@ async function testAdminKeyAuthServer() {
       const okAuthRes = await waitFor(() => messages.find(m => m.type === 'ADMIN_AUTH_RESULT'), 3000, 50);
       assert.strictEqual(okAuthRes.data.isAdmin, true);
 
-      // Authenticated WS GAME_START -> COUNTDOWN_30S, then GAME_STOP -> STOPPED
+      // Authenticated WS GAME_START -> COUNTDOWN_30S, reject rotation while active, then GAME_STOP -> STOPPED
       ws.send(JSON.stringify({ type: 'GAME_START' }));
       await waitFor(async () => (await httpRequest(port, 'GET', '/health')).json.gameStatus === 'COUNTDOWN_30S', 3000, 50);
+
+      const activeRotErr = await httpRequest(port, 'POST', '/api/game/course-direction', { directionDeg: 180 }, remAuthHeaders);
+      assert.strictEqual(activeRotErr.status, 400);
+      assert.strictEqual(activeRotErr.json.error, 'RACE_ACTIVE');
 
       ws.send(JSON.stringify({ type: 'GAME_STOP' }));
       await waitFor(async () => (await httpRequest(port, 'GET', '/health')).json.gameStatus === 'STOPPED', 3000, 50);
@@ -1361,6 +1409,17 @@ function testDashboardAndRemoteHygiene() {
     remoteHtml.includes('knownServerVersion') &&
     remoteHtml.includes('window.location.reload'),
     'Remote controller must support auto-reload on SERVER_VERSION mismatch'
+  );
+
+  assert.ok(
+    dashHtml.includes('id="windCompassDial"') &&
+    dashHtml.includes('id="btnResetCourseDir"') &&
+    combinedJs.includes('initWindCompassDrag') &&
+    combinedJs.includes('resetCourseDirection') &&
+    combinedJs.includes('applyCourseDirection') &&
+    combinedJs.includes('SET_COURSE_DIRECTION') &&
+    combinedJs.includes('isCourseRotatable'),
+    'Dashboard must include interactive compass dial and course rotation controls'
   );
 
   for (const m of dashHtml.matchAll(/\bon(?:click|change|input|submit)=["']([^"']+)["']/gi)) {

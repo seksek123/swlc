@@ -52,7 +52,7 @@ function updateWindHudDisplay() {
 
   const hudShiftBadge = document.getElementById('hudWindShiftBadge');
   if (hudShiftBadge) {
-    hudShiftBadge.textContent = `M1 ➔ 스타트 정렬 (${Math.round(BASE_WIND_FROM)}°)`;
+    hudShiftBadge.textContent = `코스 정렬 (${Math.round(BASE_WIND_FROM)}°) · 드래그 회전`;
   }
 
   const arrow = document.getElementById('windCompassArrow');
@@ -374,6 +374,216 @@ function updateMarksDraggableState() {
       }
     }
   });
+  updateCompassInteractiveState();
+}
+
+let isDraggingCompass = false;
+let compassDragBaseMarks = null;
+let compassDragBaseWind = 317.0;
+let compassLastWsSendMs = 0;
+let compassLastAngleDeg = null;
+
+function isCourseRotatable() {
+  if (typeof hasAdminAccess === 'function' && !hasAdminAccess()) return false;
+  if (typeof currentGameStatus !== 'undefined' && (currentGameStatus === 'COUNTDOWN_30S' || currentGameStatus === 'RACING')) return false;
+  return true;
+}
+
+function updateCompassInteractiveState() {
+  const canRotate = isCourseRotatable();
+  const dial = document.getElementById('windCompassDial');
+  const ring = document.getElementById('windCompassRing');
+  const resetBtn = document.getElementById('btnResetCourseDir');
+
+  if (dial) {
+    dial.classList.toggle('cursor-grab', canRotate);
+    dial.classList.toggle('active:cursor-grabbing', canRotate);
+    dial.classList.toggle('cursor-not-allowed', !canRotate);
+    dial.classList.toggle('opacity-70', !canRotate);
+    dial.title = canRotate
+      ? '나침반을 드래그하거나 휠을 돌려 경기장 방향(0°~359°)을 회전할 수 있습니다 (더블클릭: 기본 317° 복원)'
+      : '대기/정지 상태의 운영자 모드에서만 나침반으로 경기장을 회전할 수 있습니다';
+  }
+  if (ring) {
+    ring.classList.toggle('border-cyan-500/60', canRotate);
+    ring.classList.toggle('border-slate-600/70', !canRotate);
+  }
+  if (resetBtn) {
+    resetBtn.disabled = !canRotate;
+    resetBtn.classList.toggle('opacity-40', !canRotate);
+    resetBtn.classList.toggle('cursor-not-allowed', !canRotate);
+    resetBtn.classList.toggle('pointer-events-none', !canRotate);
+  }
+}
+
+function previewCourseRotationLocal(targetDeg) {
+  if (!compassDragBaseMarks) return;
+  const target = ((Number(targetDeg) % 360) + 360) % 360;
+  const m1 = compassDragBaseMarks.mark1;
+  const m4 = compassDragBaseMarks.mark4;
+  const pivotLat = (m1.lat + m4.lat) / 2;
+  const pivotLon = (m1.lon + m4.lon) / 2;
+  const cosLat = Math.cos((pivotLat * Math.PI) / 180) || 0.7927;
+  const deltaRad = ((target - compassDragBaseWind) * Math.PI) / 180;
+  const cosD = Math.cos(deltaRad);
+  const sinD = Math.sin(deltaRad);
+
+  const rotated = {};
+  for (const key of ['rc', 'pin', 'mark1', 'mark2', 'mark4']) {
+    const src = compassDragBaseMarks[key];
+    if (!src) continue;
+    const dEastM = (src.lon - pivotLon) * 111000 * cosLat;
+    const dNorthM = (src.lat - pivotLat) * 111000;
+    const rotEast = dEastM * cosD + dNorthM * sinD;
+    const rotNorth = -dEastM * sinD + dNorthM * cosD;
+    rotated[key] = {
+      lat: pivotLat + rotNorth / 111000,
+      lon: pivotLon + rotEast / (111000 * cosLat),
+      title: src.title,
+      color: src.color
+    };
+  }
+
+  BASE_WIND_FROM = target;
+  TRUE_WIND_FROM = target;
+  updateWindHudDisplay();
+  renderMarks(rotated);
+  drawGameCourseGuideLine();
+}
+
+function applyCourseDirection(directionDeg, persist = true) {
+  if (!isCourseRotatable()) return;
+  const deg = Math.round((((Number(directionDeg) % 360) + 360) % 360) * 10) / 10;
+
+  if (!persist && typeof ws !== 'undefined' && ws && ws.readyState === WebSocket.OPEN) {
+    const now = Date.now();
+    if (now - compassLastWsSendMs >= 75) {
+      compassLastWsSendMs = now;
+      ws.send(JSON.stringify({ type: 'SET_COURSE_DIRECTION', directionDeg: deg, persist: false }));
+    }
+    return;
+  }
+
+  fetch('/api/game/course-direction', {
+    method: 'POST',
+    headers: typeof getAdminHeaders === 'function' ? getAdminHeaders() : { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ directionDeg: deg, persist: !!persist })
+  }).then(async (r) => {
+    const data = await r.json().catch(() => ({}));
+    if (r.status === 403 && typeof handleAdminForbiddenResponse === 'function') {
+      handleAdminForbiddenResponse(data);
+      return;
+    }
+    if (data && data.success && data.marks) {
+      renderMarks(data.marks);
+      recomputeWindVectors();
+      drawGameCourseGuideLine();
+    }
+  }).catch(() => {});
+}
+
+function resetCourseDirection() {
+  if (!isCourseRotatable()) return;
+  fetch('/api/game/course-direction', {
+    method: 'POST',
+    headers: typeof getAdminHeaders === 'function' ? getAdminHeaders() : { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ resetDefault: true })
+  }).then(async (r) => {
+    const data = await r.json().catch(() => ({}));
+    if (r.status === 403 && typeof handleAdminForbiddenResponse === 'function') {
+      handleAdminForbiddenResponse(data);
+      return;
+    }
+    if (data && data.success && data.marks) {
+      renderMarks(data.marks);
+      recomputeWindVectors();
+      drawGameCourseGuideLine();
+    }
+  }).catch(() => {});
+}
+
+function initWindCompassDrag() {
+  if (typeof document === 'undefined') return;
+  const dial = document.getElementById('windCompassDial');
+  if (!dial) return;
+
+  const getCompassAngleFromPointer = (clientX, clientY) => {
+    const rect = dial.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    const dx = clientX - cx;
+    const dy = clientY - cy;
+    return (Math.round((Math.atan2(dx, -dy) * 180) / Math.PI) + 360) % 360;
+  };
+
+  dial.addEventListener('pointerdown', (e) => {
+    if (!isCourseRotatable()) {
+      if (typeof hasAdminAccess === 'function' && !hasAdminAccess() && typeof isAdminKeyEnabled !== 'undefined' && isAdminKeyEnabled && typeof openAdminAuthModal === 'function') {
+        openAdminAuthModal('경기장 회전에는 운영자 인증이 필요합니다.');
+      }
+      return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+    isDraggingCompass = true;
+    compassDragBaseMarks = JSON.parse(JSON.stringify(PLUS_MARKS));
+    compassDragBaseWind = TRUE_WIND_FROM;
+    const arrow = document.getElementById('windCompassArrow');
+    if (arrow) arrow.style.transition = 'none';
+    if (dial.setPointerCapture) {
+      try { dial.setPointerCapture(e.pointerId); } catch (_) {}
+    }
+    const deg = getCompassAngleFromPointer(e.clientX, e.clientY);
+    compassLastAngleDeg = deg;
+    previewCourseRotationLocal(deg);
+    applyCourseDirection(deg, false);
+  });
+
+  dial.addEventListener('pointermove', (e) => {
+    if (!isDraggingCompass) return;
+    e.preventDefault();
+    const deg = getCompassAngleFromPointer(e.clientX, e.clientY);
+    compassLastAngleDeg = deg;
+    previewCourseRotationLocal(deg);
+    applyCourseDirection(deg, false);
+  });
+
+  const finishCompassDrag = (e) => {
+    if (!isDraggingCompass) return;
+    isDraggingCompass = false;
+    const arrow = document.getElementById('windCompassArrow');
+    if (arrow) arrow.style.transition = '';
+    const finalDeg = (e && Number.isFinite(e.clientX) && Number.isFinite(e.clientY))
+      ? getCompassAngleFromPointer(e.clientX, e.clientY)
+      : compassLastAngleDeg;
+    compassDragBaseMarks = null;
+    if (finalDeg !== null && finalDeg !== undefined) {
+      applyCourseDirection(finalDeg, true);
+    }
+  };
+
+  dial.addEventListener('pointerup', finishCompassDrag);
+  dial.addEventListener('pointercancel', finishCompassDrag);
+
+  dial.addEventListener('wheel', (e) => {
+    if (!isCourseRotatable()) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const step = e.deltaY < 0 ? 5 : -5;
+    const nextDeg = (Math.round(TRUE_WIND_FROM) + step + 360) % 360;
+    compassDragBaseMarks = JSON.parse(JSON.stringify(PLUS_MARKS));
+    compassDragBaseWind = TRUE_WIND_FROM;
+    previewCourseRotationLocal(nextDeg);
+    compassDragBaseMarks = null;
+    applyCourseDirection(nextDeg, true);
+  }, { passive: false });
+
+  dial.addEventListener('dblclick', (e) => {
+    if (!isCourseRotatable()) return;
+    e.preventDefault();
+    e.stopPropagation();
+    resetCourseDirection();
+  });
 }
 
 function updateFixedMark(id, lat, lon, title, color) {
@@ -473,9 +683,14 @@ function drawGameCourseGuideLine(courseType) {
   const m4 = PLUS_MARKS.mark4;
   const startMid = [(rc.lat + pin.lat) / 2, (rc.lon + pin.lon) / 2];
 
+  const rcOut = [
+    rc.lat + (rc.lat - pin.lat) * 0.28,
+    rc.lon + (rc.lon - pin.lon) * 0.28
+  ];
+
   const path = (activeCourse === 'L2')
-    ? [startMid, [m1.lat, m1.lon], [m2.lat, m2.lon], [m4.lat, m4.lon], [rc.lat + 0.00035, rc.lon + 0.00030], [m1.lat, m1.lon], [m2.lat, m2.lon], [m4.lat, m4.lon], [rc.lat + 0.00035, rc.lon + 0.00030], [m1.lat, m1.lon], [m2.lat, m2.lon], startMid]
-    : [startMid, [m1.lat, m1.lon], [m2.lat, m2.lon], [m4.lat, m4.lon], [rc.lat + 0.00035, rc.lon + 0.00030], [m1.lat, m1.lon], [m2.lat, m2.lon], startMid];
+    ? [startMid, [m1.lat, m1.lon], [m2.lat, m2.lon], [m4.lat, m4.lon], rcOut, [m1.lat, m1.lon], [m2.lat, m2.lon], [m4.lat, m4.lon], rcOut, [m1.lat, m1.lon], [m2.lat, m2.lon], startMid]
+    : [startMid, [m1.lat, m1.lon], [m2.lat, m2.lon], [m4.lat, m4.lon], rcOut, [m1.lat, m1.lon], [m2.lat, m2.lon], startMid];
 
   if (!courseGuidePolyline) {
     courseGuidePolyline = L.polyline(path, {
@@ -676,3 +891,5 @@ function initWindStreamLayer() {
 }
 
 initWindStreamLayer();
+initWindCompassDrag();
+updateCompassInteractiveState();
