@@ -1,4 +1,4 @@
-# Yacht_Race_Game Workspace Rules
+# swlc (Yacht Race Game) Workspace Rules
 
 - **Version Policy**: Game version starts at `0.0.1`. On every update/commit, run `npm run bump` (Base-10 carry rule: increments patch by 1; when >= 10, carries +1 to minor, and >= 10 carries +1 to major).
 - **Static Tailwind CSS**: Whenever Tailwind classes change in `public/`, run `npm run build:css` so `public/vendor/tailwind/tailwind.min.css` stays up to date (zero CDN dependencies).

@@ -1,6 +1,6 @@
 /**
  * tests/game.test.js
- * Comprehensive automated verification suite for standalone Yacht_Race_Game (v0.0.1):
+ * Comprehensive automated verification suite for standalone swlc (Yacht Race Game):
  *  1. hanRiverShore isomorphic UMD + CourseContext mark persistence & wind calculation
  *  2. GameEngine unit checks (auto-active, L1/L2 courses, join, control, HangangBus, 360 penalty, port rounding, delta ticks)
  *  3. Live server HTTP + WS checks (/health v0.0.1, localhost-only admin guards, join, control, wind, trail-mode, tunnel, TICK_1HZ)
@@ -180,9 +180,9 @@ async function testLiveGameServer() {
       try { return (await httpRequest(port, 'GET', '/health')).status === 200; } catch (_) { return false; }
     }, 8000, 100);
 
-    // 1. /health reports yacht-race-game & version
+    // 1. /health reports swlc & version
     const h = await httpRequest(port, 'GET', '/health');
-    assert.strictEqual(h.json.app, 'yacht-race-game');
+    assert.strictEqual(h.json.app, 'swlc');
     assert.strictEqual(h.json.version, pkg.version);
 
     // 2. Local admin guard rejects forwarded remote IP & /api/admin/status reports mode
@@ -1387,7 +1387,7 @@ function testDashboardAndRemoteHygiene() {
   // 5. Versioning checks
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'package.json'), 'utf8'));
   const lock = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'package-lock.json'), 'utf8'));
-  assert.strictEqual(pkg.name, 'yacht-race-game');
+  assert.strictEqual(pkg.name, 'swlc');
   assert.ok(/^\d+\.\d+\.\d+$/.test(pkg.version), `package.json version must be valid semver, got ${pkg.version}`);
   assert.strictEqual(lock.version, pkg.version);
   assert.strictEqual(bumpVersion('0.0.1'), '0.0.2');
@@ -1397,7 +1397,7 @@ function testDashboardAndRemoteHygiene() {
 }
 
 async function run() {
-  console.log('=== [TEST] Standalone Yacht_Race_Game (v0.0.1) Verification ===\n');
+  console.log('=== [TEST] Standalone swlc Verification ===\n');
   testCourseContextAndShore();
   testGameEngineUnits();
   testCoursesAndHangangBus();
@@ -1408,10 +1408,10 @@ async function run() {
   await testLiveGameServer();
   await testAdminKeyAuthServer();
   testDashboardAndRemoteHygiene();
-  console.log('\n>>> ALL YACHT_RACE_GAME VERIFICATION TESTS PASSED (100%)! <<<\n');
+  console.log('\n>>> ALL SWLC VERIFICATION TESTS PASSED (100%)! <<<\n');
 }
 
 run().catch(err => {
-  console.error('\n❌ YACHT_RACE_GAME TEST FAILED:', err);
+  console.error('\n❌ SWLC TEST FAILED:', err);
   process.exit(1);
 });

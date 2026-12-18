@@ -1,6 +1,6 @@
-# ⛵ 서울수상레포츠센터 멀티플레이어 요트 레이스 게임 (Yacht Race Game)
+# ⛵ 서울수상레포츠센터 멀티플레이어 요트 레이스 게임 (swlc)
 
-> **v0.1.8 · J/80 세일링 물리 엔진 × World Sailing RRS 판정 × 모바일 QR 리모콘 × 자동 데모 모드**  
+> **v0.1.9 · J/80 세일링 물리 엔진 × World Sailing RRS 판정 × 모바일 QR 리모콘 × 자동 데모 모드**  
 > 한강 난지 특설 수역(가양대교 ↔ 월드컵대교)에서 스마트폰을 실제 요트 조종기(`/remote`)로 삼아 실시간 멀티플레이어 요트 레이스를 즐길 수 있는 독립형 Node.js 게임 플랫폼입니다.
 
 ---
@@ -70,7 +70,7 @@
 
 ### 방법 2. 터미널 실행
 ```powershell
-cd D:\My_Apps\Yacht_Race_Game
+cd D:\My_Apps\swlc
 Copy-Item .env.example .env   # 필요 시 포트/터널 설정 수정 (macOS/Linux: cp .env.example .env)
 npm install
 npm start                     # 개발 자동 재시작: npm run dev
@@ -104,11 +104,13 @@ npm start                     # 개발 자동 재시작: npm run dev
 별도 포트포워딩 없이 `.env`에 `ENABLE_TUNNEL=true`(기본값)로 `npm start`를 실행하면 `TunnelService`가 자동으로 `*.trycloudflare.com` HTTPS/WSS 임시 공개 URL을 발급해 대시보드 QR 코드에 반영합니다. 스마트폰으로 QR을 스캔하면 즉시 리모콘에 접속할 수 있습니다.
 
 ### 방법 2. Render.com 무료 웹 서비스 배포
-1. GitHub 저장소(`seksek123/Yacht_Race_Game`)를 [Render.com](https://render.com/) Web Service에 연결합니다.
+1. GitHub 저장소(`seksek123/swlc`)를 [Render.com](https://render.com/) Web Service에 연결합니다.
 2. 배포 설정:
+   - **Name**: `swlc` *(접속 주소: `https://swlc.onrender.com`)*
    - **Environment**: `Node`
    - **Build Command**: `npm install`
    - **Start Command**: `node server.js`
+   - **Health Check Path**: `/health`
    - **Environment Variables**:
      - `ENABLE_TUNNEL=false` (Render가 자체 HTTPS/WSS 도메인 제공)
      - `ADMIN_KEY=<원하는_운영자_PIN>` *(권장 — 설정 시 Render 대시보드 상단에 `🔑 운영자 인증` 버튼이 활성화되어 원격에서도 시작/정지/코스/풍속/데모 제어 가능)*
@@ -121,7 +123,7 @@ npm start                     # 개발 자동 재시작: npm run dev
 ## 🏗️ 디렉토리 구조 및 API 레퍼런스
 
 ```text
-Yacht_Race_Game/
+swlc/
 ├── server.js                         # Express + WebSocket 게임 서버 및 REST/WS 라우팅
 ├── package.json                      # 스크립트(start, dev, test, build:css, bump) & 의존성
 ├── run.bat / 서버실행.bat            # Windows 원클릭 실행 스크립트
@@ -216,3 +218,4 @@ npm run bump
 | **v0.1.6** | `hasPassedStart` WebSocket 직렬화 보완 및 스타트·피니시 외 전 구간 Gate 통과 금지/우회 강화 |
 | **v0.1.7** | Render·원격 태블릿 운영을 위한 선택형 `ADMIN_KEY` 운영자 PIN 인증 추가 (`localhost` 무인증 운영 100% 유지) |
 | **v0.1.8** | 서버 버전 업그레이드 감지 시 열려 있는 대시보드·모바일 리모콘 자동 새로고침(`SERVER_VERSION` + `no-cache`) |
+| **v0.1.9** | 프로젝트·패키지·GitHub·로컬 경로 명칭을 `swlc`(`swlc.onrender.com`)로 통합 변경 |

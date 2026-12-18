@@ -1,6 +1,6 @@
 /**
  * scripts/bump_version.js
- * Base-10 carry version bumper for yacht-race-game.
+ * Base-10 carry version bumper for swlc.
  *
  * Versioning policy:
  *  - Starts from 0.0.1

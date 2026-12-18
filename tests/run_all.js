@@ -1,6 +1,6 @@
 /**
  * tests/run_all.js
- * Sequential test runner for Yacht_Race_Game
+ * Sequential test runner for swlc
  */
 const { execFileSync } = require('child_process');
 const path = require('path');
