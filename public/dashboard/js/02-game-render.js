@@ -268,14 +268,15 @@ function getGameBoatSvg(p) {
   const isInNoGo = (Math.abs(relWind) < 45.0) || !!p.isLuffing;
   const isGhost = !!p.isDemoGhost;
   const isHero = !!p.isDemoHero;
-  const svgOpacityStyle = isGhost ? 'overflow: visible; opacity: 0.46;' : 'overflow: visible;';
-  const hullFillOpacity = isGhost ? '0.32' : '1.0';
-  const hullStrokeDash = isGhost ? 'stroke-dasharray="3.5, 2.5" stroke-width="1.8"' : 'stroke-width="1.4"';
+  const svgOpacityStyle = isGhost ? 'overflow: visible; opacity: 0.56;' : 'overflow: visible;';
+  const hullFillOpacity = isGhost ? '0.68' : '1.0';
+  const hullStrokeColor = isGhost ? color : '#ffffff';
+  const hullStrokeDash = isGhost ? 'stroke-dasharray="3.5, 2.5" stroke-width="1.9"' : 'stroke-width="1.4"';
   const sailStrokeDash = isGhost ? 'stroke-dasharray="3, 2"' : '';
   const sailFillColor = isGhost ? 'rgba(226,232,240,0.42)' : 'rgba(255,255,255,0.95)';
   const jibFillColor = isGhost ? 'rgba(226,232,240,0.40)' : 'rgba(255,255,255,0.96)';
   const hullShadow = isGhost
-    ? 'none'
+    ? `drop-shadow(0 0 4px ${color}66)`
     : (isHero ? `drop-shadow(0 0 9px ${color})` : `drop-shadow(0 0 6px ${color}80)`);
 
   return `
@@ -286,9 +287,9 @@ function getGameBoatSvg(p) {
               stroke="${isInNoGo ? '#f43f5e' : 'rgba(244,63,94,0.65)'}"
               stroke-width="0.9" stroke-dasharray="2.5, 1.5" />
         <path d="M 18 3 C 27 10, 28 36, 25 43 L 11 43 C 8 36, 9 10, 18 3 Z"
-              fill="${color}" fill-opacity="${hullFillOpacity}" stroke="#ffffff" ${hullStrokeDash} style="filter: ${hullShadow};"/>
+              fill="${color}" fill-opacity="${hullFillOpacity}" stroke="${hullStrokeColor}" ${hullStrokeDash} style="filter: ${hullShadow};"/>
         <path d="M 14 27 L 22 27 L 21 41 L 15 41 Z" fill="#0f172a" opacity="${isGhost ? '0.45' : '0.85'}" />
-        ${isGennaker ? '' : `<path d="M 18 4 Q ${18 + sailSide * 5} 9 ${jibClewX} ${jibClewY} L 18 16 Z" fill="${jibFillColor}" stroke="#38bdf8" stroke-width="0.9" ${sailStrokeDash} />`}
+        ${isGennaker ? '' : `<path d="M 18 4 Q ${18 + sailSide * 5} 9 ${jibClewX} ${jibClewY} L 18 16 Z" fill="${jibFillColor}" stroke="${isGhost ? color : '#38bdf8'}" stroke-width="0.9" ${sailStrokeDash} />`}
         <path d="M 18 16 Q ${bellyX} ${bellyY} ${boomX} ${boomY} L 18 36 Z" fill="${sailFillColor}" stroke="${color}" stroke-width="1.1" ${sailStrokeDash} />
         <line x1="18" y1="16" x2="${boomX}" y2="${boomY}" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round" ${sailStrokeDash} />
         <circle cx="18" cy="16" r="2.0" fill="#ffffff" stroke="#0f172a" stroke-width="0.9" />
@@ -310,7 +311,7 @@ function getGameBoatMarkerHtml(p) {
   let borderColor = p.color || '#38bdf8';
   const dotColor = p.color || '#38bdf8';
   const pillExtraStyle = p.isDemoGhost
-    ? 'opacity: 0.58; border-style: dashed;'
+    ? 'opacity: 0.72; border-style: dashed; background-color: rgba(2, 6, 23, 0.24);'
     : (p.isDemoHero ? 'box-shadow: 0 0 10px rgba(34, 211, 238, 0.55); background-color: rgba(8, 51, 68, 0.52);' : 'background-color: rgba(2, 6, 23, 0.18);');
 
   if (p.finishRank) {
@@ -547,7 +548,7 @@ function renderGamePlayerTrail(p, isFull) {
       gamePlayerTrails[p.id] = L.polyline(latlngs, {
         color: boatColor,
         weight: isGhost ? 2.0 : (isHero ? 3.5 : 3.0),
-        opacity: isGhost ? 0.32 : (isHero ? 0.92 : 0.85),
+        opacity: isGhost ? 0.42 : (isHero ? 0.92 : 0.85),
         dashArray: isGhost ? '4, 6' : null
       }).addTo(map);
     } else {
@@ -594,7 +595,7 @@ function renderGamePlayerTrail(p, isFull) {
       L.polyline([[p1.lat, p1.lon], [p2.lat, p2.lon]], {
         color: boatColor,
         weight: parseFloat(Math.max(1.0, (isGhost ? 2.0 : 3.2) - 1.6 * t).toFixed(2)),
-        opacity: parseFloat(Math.max(0.04, (isGhost ? 0.32 : 0.90) * Math.pow(1.0 - t, 1.4)).toFixed(3)),
+        opacity: parseFloat(Math.max(0.04, (isGhost ? 0.42 : 0.90) * Math.pow(1.0 - t, 1.4)).toFixed(3)),
         dashArray: isGhost ? '4, 6' : null,
         lineCap: 'round',
         lineJoin: 'round'
@@ -702,7 +703,7 @@ function renderGameLeaderboard(players) {
       <div class="w-full flex items-center justify-between gap-1 ${p.isDemoGhost ? 'opacity-70' : ''}">
         <div class="flex items-center space-x-2 truncate mr-1">
           <div class="${rankBadgeStyle}">${rankNumber}</div>
-          <div class="w-2.5 h-2.5 rounded-full flex-shrink-0 ${p.isDemoGhost ? 'border border-dashed border-white/70 opacity-60' : ''}" style="background-color: ${p.color};"></div>
+          <div class="w-2.5 h-2.5 rounded-full flex-shrink-0 ${p.isDemoGhost ? 'border border-dashed border-white/70 opacity-80' : ''}" style="background-color: ${p.color};"></div>
           <div class="truncate">
             <span class="font-extrabold text-white text-xs">${escapeHtml(p.name)}</span>${demoTagHtml}
             <span class="text-[10px] text-slate-300 ml-1 font-mono">${(p.speedKnots || 0).toFixed(1)}k</span>

@@ -798,6 +798,10 @@ async function testDemoModeEndToEndL1Race() {
     assert.strictEqual(hero.name, '리모콘호', 'demo_hero must be named 리모콘호');
     assert.strictEqual(ai1.name, '데모1호', 'demo_ai_1 must be named 데모1호');
     assert.strictEqual(ai2.name, '데모2호', 'demo_ai_2 must be named 데모2호');
+    assert.strictEqual(ai1.color, '#ff007f', '데모1호 must use vivid hot magenta');
+    assert.strictEqual(ai2.color, '#ffaa00', '데모2호 must use vivid amber orange');
+    assert.notStrictEqual(ai1.color, hero.color, '데모1호 color must differ from 리모콘호');
+    assert.notStrictEqual(ai2.color, hero.color, '데모2호 color must differ from 리모콘호');
     assert.strictEqual(hero.hasPassedStart, true, 'demo_hero must start legally');
     assert.deepStrictEqual(
       hero.marksRounded,
@@ -999,8 +1003,10 @@ function testDashboardAndRemoteHygiene() {
     combinedJs.includes('syncDemoModeFromState') &&
     combinedJs.includes('isDemoGhost') &&
     combinedJs.includes('isDemoHero') &&
+    combinedJs.includes('hullStrokeColor') &&
+    combinedJs.includes("'0.68'") &&
     combinedJs.includes('stroke-dasharray'),
-    'Dashboard must include Demo Mode button, 1:1 Remote overlay over QR box, clean 리모콘호/데모1호/데모2호 names without tier labels, and faded/dashed AI rival rendering'
+    'Dashboard must include Demo Mode button, 1:1 Remote overlay over QR box, clean 리모콘호/데모1호/데모2호 names without tier labels, and faded/dashed colored AI rival rendering'
   );
 
   for (const m of dashHtml.matchAll(/\bon(?:click|change|input|submit)=["']([^"']+)["']/gi)) {
