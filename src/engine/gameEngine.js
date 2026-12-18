@@ -1953,7 +1953,8 @@ class GameEngine {
       !player.isOcs &&
       !justStartedThisStep &&
       !justClearedOcsThisStep &&
-      player.leg < (totalLegs - 1)
+      !curLegDef.isFinish &&
+      player.leg < totalLegs
     );
 
     if (isGateRestrictedLeg && rc && pin) {
@@ -2370,6 +2371,7 @@ class GameEngine {
       penaltyRotatedDeg: Math.round(p.penaltyRotatedDeg),
       penaltyTargetDeg: p.penaltyTargetDeg || 360,
       penaltyCount: Array.isArray(p.incidentLog) ? p.incidentLog.length : 0,
+      hasPassedStart: !!p.hasPassedStart,
       leg: p.leg,
       legName: legDef.name || '순항',
       rank: p.rank || 1,

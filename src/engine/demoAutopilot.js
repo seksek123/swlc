@@ -623,6 +623,7 @@
     let isBusEvading = false;
     let isShoreEvading = false;
     let easeSailsForYield = false;
+    let gateDetourWp = null;
     const pinRelWind = pin ? signedAngleDiff(getBearingDeg(player.lat, player.lon, pin.lat, pin.lon), twd) : -90;
 
     const targetKey = seq[curLeg];
@@ -646,18 +647,25 @@
       const tm = marks[targetKey];
       const distM = getDistanceM(player.lat, player.lon, tm.lat, tm.lon);
 
-      // Gate Avoidance during Gate-restricted Legs (Leg 4: M2->M4, Leg 5: M4->M1)
-      const isGateLeg = (curLeg === 4 || curLeg === 5) && player.hasPassedStart && rc && pin;
-      let gateDetourWp = null;
+      // Gate Avoidance during ALL Gate-restricted intermediate Legs (Leg 2..6: only Start & Finish may cross RC-Pin)
+      const isGateLeg = (curLeg >= 2 && curLeg <= 6) && (player.hasPassedStart || curLeg >= 2) && rc && pin;
       if (isGateLeg) {
         const side = checkSideOfStartLine(player.lat, player.lon, rc, pin, m1);
         const crossesLineDirectly = segmentsIntersect(player, tm, rc, pin);
-        const grazesLine = pointToSegmentDistM(player, rc, pin) < 90;
+        const cosLine = Math.cos(((rc.lat + pin.lat) * 0.5) * Math.PI / 180);
+        const gx = (pin.lon - rc.lon) * 111000 * cosLine;
+        const gy = (pin.lat - rc.lat) * 111000;
+        const gLen2 = gx * gx + gy * gy || 1;
+        const uGate = ((player.lon - rc.lon) * 111000 * cosLine * gx + (player.lat - rc.lat) * 111000 * gy) / gLen2;
+        const distToGateSeg = pointToSegmentDistM(player, rc, pin);
+        const grazesDownwind = (uGate >= -0.15 && uGate <= 1.15) && (distToGateSeg < 125);
+        const grazesUpwind = (uGate >= -0.05 && uGate <= 1.05) && (distToGateSeg < 90);
         if (
           player.isGatePenalized ||
-          (curLeg === 4 && side === 'COURSE_SIDE' && (crossesLineDirectly || grazesLine)) ||
-          (curLeg === 5 && side === 'PRE_START_SIDE' && (crossesLineDirectly || grazesLine)) ||
-          crossesLineDirectly
+          crossesLineDirectly ||
+          (curLeg === 4 && side === 'COURSE_SIDE' && grazesDownwind) ||
+          (curLeg === 5 && side === 'PRE_START_SIDE' && grazesUpwind) ||
+          ((curLeg === 3 || curLeg === 6) && grazesUpwind)
         ) {
           gateDetourWp = pickOutsideGateWaypoint(player, tm, rc, pin, marks);
         }
@@ -814,7 +822,7 @@
       } else {
         actionHint = chosenTack === 'STARBOARD' ? '⛵ 스타보드 택 풍상 순항' : '⛵ 포트 택 풍상 순항';
       }
-    } else if (profile.useIdealLayline && targetKey === 'mark4' && distToGoalMark > 110 && desiredTwa > 168) {
+    } else if (!gateDetourWp && profile.useIdealLayline && targetKey === 'mark4' && distToGoalMark > 110 && desiredTwa > 168) {
       // Ideal Downwind VMG Broad-Reach (148° w/ Gennaker outperforms dead run >168°)
       mem.preferredTack = null;
       const gybeAngle = 148;
@@ -833,6 +841,17 @@
     } else if (desiredTwa >= profile.beatAngleDeg + 10) {
       mem.preferredTack = null;
       mem.preferredGybe = null;
+    }
+
+    // 6.5 Pre-Give-Way Closed-Gate Crossing Guard (non-upwind reach/downwind Legs 3, 4, 6; upwind Leg 5 handled by Step 5 gateDetourWp)
+    if ((curLeg === 3 || curLeg === 4 || curLeg === 6) && rc && pin) {
+      const gateLookAhead = projectMeters(player, desiredBrg, 115);
+      if (segmentsIntersect(player, gateLookAhead, rc, pin)) {
+        const safeGateWp = pickOutsideGateWaypoint(player, (targetKey && marks[targetKey]) ? marks[targetKey] : startMid, rc, pin, marks);
+        desiredBrg = keepOutOfNoGo(getBearingDeg(player.lat, player.lon, safeGateWp.lat, safeGateWp.lon), twd, 46);
+        actionHint = '🚧 게이트 통과 금지 · 외곽 우회';
+        isEmergencySteering = true;
+      }
     }
 
     // 7. World Sailing Gentlemanly Give-Way (RRS 18 / 10 / 11 / 12 / 14) Predictive Yield
@@ -855,7 +874,7 @@
       if (highestPriorityYield.slowDown) easeSailsForYield = true;
     }
 
-    // 8. Early Predictive Hangang Bus Fairway Evasion (5.0s CPA + 235m guard, strict perpendicular exit)
+    // 8. Early Predictive Hangang Bus Fairway Evasion (5.0s CPA + 260m guard, strict perpendicular exit)
     const buses = Array.isArray(ctx.hangangBuses) ? ctx.hangangBuses : [];
     const speedScale = 0.514444 * 3.0;
     const hMe = ((player.heading || 0) * Math.PI) / 180;
@@ -865,7 +884,7 @@
       if (!bus || bus.active === false) continue;
       const relB = toRelMeters(player, bus);
       const distBus = Math.hypot(relB.x, relB.y);
-      if (distBus < 235) {
+      if (distBus < 260) {
         const hBus = ((bus.heading || 0) * Math.PI) / 180;
         const vBusX = (bus.speedKnots || 17.6) * speedScale * Math.sin(hBus);
         const vBusY = (bus.speedKnots || 17.6) * speedScale * Math.cos(hBus);
@@ -875,19 +894,19 @@
         const tCpaB = dvSq > 0.25 ? clamp(-(relB.x * dvX + relB.y * dvY) / dvSq, 0, 5.0) : 0;
         const busCpaDist = Math.hypot(relB.x + dvX * tCpaB, relB.y + dvY * tCpaB);
 
-        if (busCpaDist < 118 || distBus < 145) {
+        if (busCpaDist < 130 || distBus < 160) {
           const brgAway = getBearingDeg(bus.lat, bus.lon, player.lat, player.lon);
           const brgToBus = getBearingDeg(player.lat, player.lon, bus.lat, bus.lon);
           const perp1 = keepOutOfNoGo(normDeg((bus.heading || 0) + 95), twd, 46, brgToBus);
           const perp2 = keepOutOfNoGo(normDeg((bus.heading || 0) - 95), twd, 46, brgToBus);
           const evadeBusBrg = absAngleDiff(perp1, brgAway) <= absAngleDiff(perp2, brgAway) ? perp1 : perp2;
-          const blend = clamp((205 - Math.min(distBus, busCpaDist)) / 70, 0.55, 0.98);
+          const blend = clamp((220 - Math.min(distBus, busCpaDist)) / 70, 0.58, 0.98);
           const delta = signedAngleDiff(evadeBusBrg, desiredBrg);
           desiredBrg = keepOutOfNoGo(normDeg(desiredBrg + delta * blend), twd, 46, brgToBus);
           actionHint = '⛴️ 한강버스 항로 사전 회피!';
           isBusEvading = true;
           mem.noGoExitTack = null;
-          if (distBus < 160 || busCpaDist < 105) isEmergencySteering = true;
+          if (distBus < 175 || busCpaDist < 115) isEmergencySteering = true;
           break;
         }
       }

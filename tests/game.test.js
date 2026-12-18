@@ -18,7 +18,7 @@ const vm = require('vm');
 const { execFileSync, spawn } = require('child_process');
 const WebSocket = require('ws');
 
-const { getDistanceMeters, getBearing } = require('../src/engine/lineCrossing');
+const { getDistanceMeters, getBearing, checkLineCrossing } = require('../src/engine/lineCrossing');
 const { CourseContext } = require('../src/engine/courseContext');
 const GameEngine = require('../src/engine/gameEngine');
 const hanShoreNode = require('../src/engine/hanRiverShore');
@@ -354,8 +354,8 @@ function testCoursesAndHangangBus() {
         const expectedLegBefore = i + 2;
         assert.strictEqual(p.leg, expectedLegBefore, `${courseCode}: expected Leg ${expectedLegBefore} (${markKey}) before rounding`);
 
-        // Before rounding M2 on last lap (intermediate leg < totalLegs - 1), crossing Start/Finish line must trigger Gate penalty & NOT finish
-        if (i === 2) {
+        // Before rounding M2 on Leg 4 AND on penultimate Leg (Leg 6/9), crossing Start/Finish line must trigger Gate penalty & NOT finish
+        if (i === 2 || i === marks.length - 1) {
           p.lat = postStart.lat;
           p.lon = postStart.lon;
           ge.evaluateGameRules(p, { lat: preStart.lat, lon: preStart.lon, time: 300 + i }, { lat: postStart.lat, lon: postStart.lon, time: 350 + i });
@@ -783,12 +783,28 @@ async function testDemoModeEndToEndL1Race() {
     );
 
     // 2. Now simulate Dashboard Demo Remote sending synced GAME_CONTROL inputs at 10Hz over L1 course
+    //    using serialized browser tick state (getGameTickState().players + marks) just like 06-demo-mode.js
     const heroMem = {};
+    const demoCtrl = { rudderAngle: 0, mainSheetAngle: 64, jibSheetAngle: 58, isGennakerHoisted: false };
+    const slewCtrl = (cur, target, maxStep) => {
+      const diff = target - cur;
+      return Math.abs(diff) <= maxStep ? target : cur + Math.sign(diff) * maxStep;
+    };
     const m2Mark = ge.raceManager.marks.mark2;
+    const rcMark = ge.raceManager.marks.rc;
+    const pinMark = ge.raceManager.marks.pin;
     let gennakerOnTicks = 0;
     let gennakerOffTicks = 0;
     let illegalPreM2GenTicks = 0;
     let nearM2GenTicks = 0;
+    let illegalGateCrossings = 0;
+    let gatePenaltyTicks = 0;
+    let serializedHasPassedStartSeen = false;
+    const prevBoatPos = {
+      [hero.id]: { lat: hero.lat, lon: hero.lon, leg: hero.leg },
+      [ai1.id]: { lat: ai1.lat, lon: ai1.lon, leg: ai1.leg },
+      [ai2.id]: { lat: ai2.lat, lon: ai2.lon, leg: ai2.leg }
+    };
     let maxTicks = 12000;
 
     for (let tick = 0; tick < maxTicks; tick++) {
@@ -800,22 +816,29 @@ async function testDemoModeEndToEndL1Race() {
       }
 
       if (tick % 2 === 0 && hero.status !== 'FINISHED') {
-        const plan = computeDemoAutopilotControls(hero, {
-          gameStatus: ge.status,
-          countdownSeconds: ge.countdownSeconds,
+        const tickSnap = ge.getGameTickState();
+        const serHero = tickSnap.players.find(p => p.id === 'demo_hero');
+        if (serHero && serHero.hasPassedStart) serializedHasPassedStartSeen = true;
+        const plan = computeDemoAutopilotControls(serHero || hero, {
+          gameStatus: tickSnap.status,
+          countdownSeconds: tickSnap.countdownSeconds,
           courseType: ge.courseType,
-          windDirection: ge.windDirection,
-          windSpeed: ge.windSpeed,
-          marks: ge.raceManager.marks,
-          hangangBuses: ge.hangangBuses,
-          players: Array.from(ge.players.values()),
+          windDirection: tickSnap.wind.direction,
+          windSpeed: tickSnap.wind.speedKnots,
+          marks: startState.marks,
+          hangangBuses: tickSnap.hangangBuses,
+          players: tickSnap.players,
           memory: heroMem
         });
+        demoCtrl.rudderAngle = slewCtrl(demoCtrl.rudderAngle, plan.rudderAngle, 3.0);
+        demoCtrl.mainSheetAngle = slewCtrl(demoCtrl.mainSheetAngle, plan.mainSheetAngle, 3.5);
+        demoCtrl.jibSheetAngle = slewCtrl(demoCtrl.jibSheetAngle, plan.jibSheetAngle, 3.5);
+        demoCtrl.isGennakerHoisted = !!plan.isGennakerHoisted;
         ge.updatePlayerControl('demo_hero', {
-          rudderAngle: plan.rudderAngle,
-          mainSheetAngle: plan.mainSheetAngle,
-          jibSheetAngle: plan.jibSheetAngle,
-          isGennakerHoisted: plan.isGennakerHoisted
+          rudderAngle: Math.round(demoCtrl.rudderAngle),
+          mainSheetAngle: Math.round(demoCtrl.mainSheetAngle),
+          jibSheetAngle: Math.round(demoCtrl.jibSheetAngle),
+          isGennakerHoisted: demoCtrl.isGennakerHoisted
         });
       }
 
@@ -826,10 +849,27 @@ async function testDemoModeEndToEndL1Race() {
           else gennakerOffTicks++;
         }
         for (const b of [hero, ai1, ai2]) {
+          const prev = prevBoatPos[b.id];
+          if (rcMark && pinMark && prev && prev.leg >= 2 && prev.leg <= 6 && b.status !== 'FINISHED') {
+            const cross = checkLineCrossing(
+              { lat: prev.lat, lon: prev.lon, time: tick },
+              { lat: b.lat, lon: b.lon, time: tick + 1 },
+              rcMark,
+              pinMark
+            );
+            if (cross && cross.crossed) illegalGateCrossings++;
+          }
+          if (b.isGatePenalized) gatePenaltyTicks++;
+          prevBoatPos[b.id] = { lat: b.lat, lon: b.lon, leg: b.leg };
+
           if (b.status !== 'FINISHED' && b.isGennakerHoisted) {
             if (b.leg !== 4 && b.leg !== 7) illegalPreM2GenTicks++;
             if (m2Mark && getDistanceMeters(b.lat, b.lon, m2Mark.lat, m2Mark.lon) < 50) nearM2GenTicks++;
           }
+        }
+      } else {
+        for (const b of [hero, ai1, ai2]) {
+          prevBoatPos[b.id] = { lat: b.lat, lon: b.lon, leg: b.leg };
         }
       }
 
@@ -846,6 +886,9 @@ async function testDemoModeEndToEndL1Race() {
     assert.notStrictEqual(ai1.color, hero.color, '데모1호 color must differ from 리모콘호');
     assert.notStrictEqual(ai2.color, hero.color, '데모2호 color must differ from 리모콘호');
     assert.strictEqual(hero.hasPassedStart, true, 'demo_hero must start legally');
+    assert.strictEqual(serializedHasPassedStartSeen, true, 'Serialized WebSocket tick state must include hasPassedStart=true for browser autopilot');
+    assert.strictEqual(illegalGateCrossings, 0, `No Demo boat may cross closed Gate on Legs 2..6 (got ${illegalGateCrossings})`);
+    assert.strictEqual(gatePenaltyTicks, 0, `No Demo boat may incur a Gate penalty (got ${gatePenaltyTicks} ticks)`);
     assert.deepStrictEqual(
       hero.marksRounded,
       ['mark1', 'mark2', 'mark4', 'mark1', 'mark2'],
