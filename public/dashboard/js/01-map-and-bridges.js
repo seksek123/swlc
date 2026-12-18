@@ -148,6 +148,10 @@ function applyMapContainerSize(isRotated) {
   if (!viewport || !mapEl) return;
 
   viewport.classList.toggle('is-map-rotated', !!isRotated);
+  viewport.style.setProperty('--map-rot', `${mapRotationDeg}deg`);
+  if (document.body) {
+    document.body.classList.toggle('map-is-rotated', !!isRotated);
+  }
   if (isRotated) {
     const w = viewport.clientWidth || window.innerWidth || 1280;
     const h = viewport.clientHeight || window.innerHeight || 720;
@@ -172,7 +176,9 @@ const map = L.map('map', {
   zoomDelta: 0.25,
   wheelPxPerZoomLevel: 240,
   zoomControl: false,
-  attributionControl: false
+  attributionControl: false,
+  fadeAnimation: false,
+  markerZoomAnimation: false
 });
 
 map.on('dragstart', () => {
@@ -182,7 +188,17 @@ map.on('dragstart', () => {
 function centerMapOnCourse(marksData, zoomLevel) {
   if (!map || typeof map.setView !== 'function') return;
   const targetCenter = getCourseCenterLatLng(marksData);
-  const targetZoom = (zoomLevel !== undefined) ? zoomLevel : (typeof map.getZoom === 'function' ? map.getZoom() : 16);
+  const curZoom = (typeof map.getZoom === 'function') ? map.getZoom() : 16;
+  const targetZoom = (zoomLevel !== undefined) ? zoomLevel : curZoom;
+  const curCenter = (typeof map.getCenter === 'function') ? map.getCenter() : null;
+  if (
+    curCenter &&
+    Math.abs(curCenter.lat - targetCenter[0]) < 0.00015 &&
+    Math.abs(curCenter.lng - targetCenter[1]) < 0.00015 &&
+    curZoom === targetZoom
+  ) {
+    return;
+  }
   map.setView(targetCenter, targetZoom, { animate: false });
 }
 
@@ -406,7 +422,7 @@ function renderHanRiverBridges() {
           className: 'bridge-deck-label',
           iconSize: [90, 22],
           iconAnchor: [45, 11],
-          html: `<div class="px-2 py-0.5 rounded-full text-[10px] font-black text-slate-100 border border-slate-300/60 shadow-lg whitespace-nowrap text-center overlay-text-shadow" style="background: rgba(2, 6, 23, 0.28); backdrop-filter: blur(2px);">🌉 ${bridge.name}</div>`
+          html: `<div class="px-2 py-0.5 rounded-full text-[10px] font-black text-slate-100 border border-slate-300/60 shadow-lg whitespace-nowrap text-center overlay-text-shadow" style="background: rgba(2, 6, 23, 0.56);">🌉 ${bridge.name}</div>`
         })
       }).addTo(map);
     }
@@ -419,12 +435,16 @@ renderHanRiverBridges();
 const satelliteLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
   maxZoom: 20,
   maxNativeZoom: 18,
+  keepBuffer: 4,
+  updateWhenIdle: false,
   attribution: 'Tiles &copy; Esri'
 }).addTo(map);
 
 const osmLayer = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
   maxZoom: 20,
   maxNativeZoom: 19,
+  keepBuffer: 4,
+  updateWhenIdle: false,
   attribution: '&copy; OpenStreetMap contributors'
 });
 
@@ -568,12 +588,10 @@ function setMapRotation(deg, options = {}) {
   mapRotationDeg = nextDeg;
 
   const viewport = (typeof document !== 'undefined') ? document.getElementById('mapViewport') : null;
-  const mapEl = (typeof document !== 'undefined') ? document.getElementById('map') : null;
   const rose = (typeof document !== 'undefined') ? document.getElementById('windCompassRose') : null;
 
-  if (mapEl) {
-    if (options.animate) mapEl.classList.add('map-rot-animating');
-    else mapEl.classList.remove('map-rot-animating');
+  if (typeof document !== 'undefined' && document.body) {
+    document.body.classList.toggle('map-is-rotated', willBeRotated);
   }
   if (viewport) {
     viewport.classList.toggle('is-map-rotated', willBeRotated);
@@ -583,7 +601,7 @@ function setMapRotation(deg, options = {}) {
     syncRotatedMapSize(true);
   }
   if (rose) {
-    rose.style.transition = options.animate ? '' : 'none';
+    rose.style.transition = 'none';
     rose.style.transform = `rotate(${mapRotationDeg}deg)`;
   }
 
@@ -667,7 +685,7 @@ function updateFixedMark(id, lat, lon, title, color) {
   const cursorClass = canDrag ? 'cursor-grab active:cursor-grabbing' : 'cursor-default';
   const iconHtml = `
     <div class="flex flex-col items-center justify-end ${cursorClass} select-none map-upright-bottom" style="width: 140px; height: 75px; pointer-events: auto;">
-      <div class="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-slate-950/25 border-2 text-white shadow-2xl whitespace-nowrap flex items-center space-x-1 mb-1 backdrop-blur-[2px] overlay-text-shadow" style="background-color: rgba(2, 6, 23, 0.25); border-color:${color}; box-shadow: 0 0 12px ${color}80;">
+      <div class="px-2.5 py-0.5 rounded-full text-[10px] font-black border-2 text-white shadow-2xl whitespace-nowrap flex items-center space-x-1 mb-1 overlay-text-shadow" style="background-color: rgba(2, 6, 23, 0.52); border-color:${color}; box-shadow: 0 0 12px ${color}80;">
         <span>${title}</span>
       </div>
       <div class="relative flex items-center justify-center">
@@ -677,7 +695,7 @@ function updateFixedMark(id, lat, lon, title, color) {
           <circle cx="12" cy="12" r="3.5" fill="${color}"/>
           <line x1="12" y1="4" x2="12" y2="0" stroke="#ffffff" stroke-width="1.5"/>
         </svg>
-        <span class="absolute -bottom-1 w-3 h-3 rounded-full animate-ping opacity-75" style="background-color: ${color};"></span>
+        <span class="absolute -bottom-1 w-2.5 h-2.5 rounded-full opacity-80" style="background-color: ${color};"></span>
         <span class="absolute -bottom-0.5 w-1.5 h-1.5 rounded-full" style="background-color: #ffffff;"></span>
       </div>
     </div>
@@ -752,7 +770,7 @@ function renderMarks(marksData) {
     finishLinePolyline.bindTooltip('🏁 START / FINISH GATE (RC 본부선 ↔ End Mark)', {
       direction: 'top',
       sticky: true,
-      className: 'bg-slate-950/30 text-emerald-300 font-black border border-emerald-500/60 text-xs px-2.5 py-1 rounded shadow-2xl backdrop-blur-[2px] overlay-text-shadow'
+      className: 'bg-slate-950/70 text-emerald-300 font-black border border-emerald-500/60 text-xs px-2.5 py-1 rounded shadow-2xl overlay-text-shadow'
     });
   } else {
     finishLinePolyline.setLatLngs([[rc.lat, rc.lon], [pin.lat, pin.lon]]);
@@ -805,7 +823,7 @@ function renderLandHazardZones() {
 
     poly.bindTooltip(`⚠️ ${struct.name} (안전 이격 구역)`, {
       sticky: true,
-      className: 'bg-slate-950/30 text-amber-300 font-bold border border-amber-500/60 text-xs px-2 py-0.5 rounded shadow-xl backdrop-blur-[2px] overlay-text-shadow'
+      className: 'bg-slate-950/70 text-amber-300 font-bold border border-amber-500/60 text-xs px-2 py-0.5 rounded shadow-xl overlay-text-shadow'
     });
     landHazardLayers.push(poly);
   });
@@ -906,7 +924,7 @@ function initWindStreamLayer() {
     }
 
     const nowTs = (typeof ts === 'number') ? ts : Date.now();
-    if (nowTs - lastWindFrameMs < 32) {
+    if (nowTs - lastWindFrameMs < 42) {
       if (typeof requestAnimationFrame === 'function') requestAnimationFrame(animateWindStream);
       return;
     }

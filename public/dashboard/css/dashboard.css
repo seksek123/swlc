@@ -40,8 +40,23 @@
       top: 50%;
       transform: translate(-50%, -50%) rotate(var(--map-rot, 0deg));
     }
-    #map.map-rot-animating {
-      transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+    #map *,
+    #map .leaflet-tooltip {
+      backdrop-filter: none !important;
+      -webkit-backdrop-filter: none !important;
+    }
+    body.map-is-rotated #officialClockContainer > div,
+    body.map-is-rotated #leaderboardCard,
+    body.map-is-rotated #liveWindHud,
+    body.map-is-rotated #qrHubCard,
+    body.map-is-rotated #inspectorCard,
+    body.map-is-rotated #floatingMapModeBtn,
+    body.map-is-rotated .neon-panel,
+    body.map-is-rotated .neon-panel-amber,
+    body.map-is-rotated .neon-panel-green,
+    body.map-is-rotated .leaflet-control-layers {
+      backdrop-filter: none !important;
+      -webkit-backdrop-filter: none !important;
     }
     #mapViewport > .leaflet-control-container {
       position: absolute;
@@ -174,8 +189,6 @@
 
     /* Boat marker rotation styling */
     .yacht-marker-container {
-      transition: transform 0.1s linear;
-      will-change: transform;
       overflow: visible !important;
     }
     .leaflet-marker-icon {
@@ -184,12 +197,7 @@
     
     /* Finish Line Neon Glow (Slim & Elegant) */
     .finish-line-glow {
-      filter: drop-shadow(0 0 3px rgba(34, 197, 94, 0.75));
-      stroke-dasharray: 4, 4;
-      animation: dash 1s linear infinite;
-    }
-    @keyframes dash {
-      to { stroke-dashoffset: -8; }
+      stroke-dasharray: 5, 5;
     }
 
     /* Olympic Telecast banner popup */
@@ -236,11 +244,9 @@
       z-index: 1000 !important;
     }
     .leaflet-tooltip {
-      background: rgba(2, 6, 23, 0.30) !important;
+      background: rgba(2, 6, 23, 0.72) !important;
       border: 1px solid rgba(56, 189, 248, 0.45) !important;
       color: #f8fafc !important;
-      backdrop-filter: blur(2px) !important;
-      -webkit-backdrop-filter: blur(2px) !important;
       text-shadow: 0 1px 3px rgba(0, 0, 0, 0.95) !important;
       box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5) !important;
     }

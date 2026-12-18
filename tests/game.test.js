@@ -1373,10 +1373,15 @@ function testDashboardAndRemoteHygiene() {
     dashHtml.includes('id="btnMapRotNorth"') &&
     dashCss.includes('--map-rot') &&
     dashCss.includes('#mapViewport.is-map-rotated #map') &&
+    dashCss.includes('body.map-is-rotated') &&
+    !dashCss.includes('#map.map-rot-animating') &&
     !dashCss.includes('will-change: transform;\n      background-color') &&
     !dashCss.includes('will-change: transform;\r\n      background-color') &&
     dashCss.includes('.map-upright-center') &&
     dashCss.includes('.map-upright-bottom') &&
+    combinedJs.includes('fadeAnimation: false') &&
+    combinedJs.includes('keepBuffer: 4') &&
+    combinedJs.includes('_wakeBands') &&
     combinedJs.includes('setMapRotation') &&
     combinedJs.includes('setMapRotationPreset') &&
     combinedJs.includes('syncRotatedMapSize') &&

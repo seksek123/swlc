@@ -311,36 +311,36 @@ function getGameBoatMarkerHtml(p) {
   let borderColor = p.color || '#38bdf8';
   const dotColor = p.color || '#38bdf8';
   const pillExtraStyle = p.isDemoGhost
-    ? 'opacity: 0.72; border-style: dashed; background-color: rgba(2, 6, 23, 0.24);'
-    : (p.isDemoHero ? 'box-shadow: 0 0 10px rgba(34, 211, 238, 0.55); background-color: rgba(8, 51, 68, 0.52);' : 'background-color: rgba(2, 6, 23, 0.18);');
+    ? 'opacity: 0.78; border-style: dashed; background-color: rgba(2, 6, 23, 0.56);'
+    : (p.isDemoHero ? 'box-shadow: 0 0 10px rgba(34, 211, 238, 0.55); background-color: rgba(8, 51, 68, 0.68);' : 'background-color: rgba(2, 6, 23, 0.52);');
 
   if (p.finishRank) {
-    badgeHtml = `<div class="absolute -top-11 left-1/2 -translate-x-1/2 px-2.5 py-0.5 rounded-lg bg-emerald-600/35 border border-white/60 text-[10px] font-black text-white whitespace-nowrap shadow-xl backdrop-blur-[2px] overlay-text-shadow flex items-center space-x-1 z-50 pointer-events-none"><span>🏁</span><span>${p.finishRank}위 골인 (${p.elapsedSeconds}s)</span></div>`;
+    badgeHtml = `<div class="absolute -top-11 left-1/2 -translate-x-1/2 px-2.5 py-0.5 rounded-lg bg-emerald-900/75 border border-white/60 text-[10px] font-black text-white whitespace-nowrap shadow-xl overlay-text-shadow flex items-center space-x-1 z-50 pointer-events-none"><span>🏁</span><span>${p.finishRank}위 골인 (${p.elapsedSeconds}s)</span></div>`;
     labelText = `${p.name}-🏆${p.finishRank}위(${speedStr})`;
     borderColor = '#10b981';
   } else if (p.isOcs) {
-    badgeHtml = `<div class="absolute -top-12 left-1/2 -translate-x-1/2 px-2.5 py-1 rounded-xl bg-gradient-to-r from-red-600/35 via-rose-600/35 to-amber-600/35 border-2 border-white/70 text-[11px] font-black text-white whitespace-nowrap shadow-2xl backdrop-blur-[2px] overlay-text-shadow flex items-center space-x-1.5 z-50 animate-bounce pointer-events-none"><span class="text-xs">⚠️</span><span>OCS 반칙! (출발선 후방 복귀)</span></div>`;
+    badgeHtml = `<div class="absolute -top-12 left-1/2 -translate-x-1/2 px-2.5 py-1 rounded-xl bg-gradient-to-r from-red-700/75 via-rose-700/75 to-amber-700/75 border-2 border-white/70 text-[11px] font-black text-white whitespace-nowrap shadow-2xl overlay-text-shadow flex items-center space-x-1.5 z-50 pointer-events-none"><span class="text-xs">⚠️</span><span>OCS 반칙! (출발선 후방 복귀)</span></div>`;
     labelText = `${p.name}-⚠️OCS(${speedStr})`;
     borderColor = '#ef4444';
   } else if (p.isPenalized) {
     const targetDeg = p.penaltyTargetDeg || 360;
     const degRemaining = Math.max(0, Math.round(targetDeg - (p.penaltyRotatedDeg || 0)));
-    badgeHtml = `<div class="absolute -top-12 left-1/2 -translate-x-1/2 px-2.5 py-1 rounded-xl bg-gradient-to-r from-amber-600/35 via-orange-600/35 to-red-600/35 border-2 border-amber-300/70 text-[11px] font-black text-white whitespace-nowrap shadow-2xl backdrop-blur-[2px] overlay-text-shadow flex items-center space-x-1.5 z-50 animate-pulse pointer-events-none"><span class="text-xs">⚠️</span><span>${targetDeg}° 벌칙 회항 (${degRemaining}° 남음)</span></div>`;
+    badgeHtml = `<div class="absolute -top-12 left-1/2 -translate-x-1/2 px-2.5 py-1 rounded-xl bg-gradient-to-r from-amber-800/75 via-orange-800/75 to-red-800/75 border-2 border-amber-300/70 text-[11px] font-black text-white whitespace-nowrap shadow-2xl overlay-text-shadow flex items-center space-x-1.5 z-50 pointer-events-none"><span class="text-xs">⚠️</span><span>${targetDeg}° 벌칙 회항 (${degRemaining}° 남음)</span></div>`;
     labelText = `${p.name}-⚠️${targetDeg}°(${degRemaining}°)-${speedStr}`;
     borderColor = '#f59e0b';
   } else if (p.isDraggedByBus) {
     const remSec = (p.draggedRemainingSec !== undefined ? p.draggedRemainingSec : 5.0).toFixed(1);
-    badgeHtml = `<div class="absolute -top-12 left-1/2 -translate-x-1/2 px-2.5 py-1 rounded-xl bg-gradient-to-r from-purple-700/35 via-indigo-700/35 to-rose-700/35 border-2 border-purple-300/70 text-[11px] font-black text-white whitespace-nowrap shadow-2xl backdrop-blur-[2px] overlay-text-shadow flex items-center space-x-1.5 z-50 animate-bounce pointer-events-none"><span class="text-xs">🚌</span><span>한강버스 흡입! (${remSec}s)</span></div>`;
+    badgeHtml = `<div class="absolute -top-12 left-1/2 -translate-x-1/2 px-2.5 py-1 rounded-xl bg-gradient-to-r from-purple-800/75 via-indigo-800/75 to-rose-800/75 border-2 border-purple-300/70 text-[11px] font-black text-white whitespace-nowrap shadow-2xl overlay-text-shadow flex items-center space-x-1.5 z-50 pointer-events-none"><span class="text-xs">🚌</span><span>한강버스 흡입! (${remSec}s)</span></div>`;
     labelText = `${p.name}-🚌버스흡입(${speedStr})`;
     borderColor = '#a855f7';
   } else if (p.inNoGo) {
     if (speedKnots <= 0.05) {
-      badgeHtml = `<div class="absolute -top-12 left-1/2 -translate-x-1/2 px-2.5 py-1 rounded-xl bg-gradient-to-r from-red-700/35 via-rose-700/35 to-slate-900/35 border-2 border-rose-400/70 text-[11px] font-black text-white whitespace-nowrap shadow-2xl backdrop-blur-[2px] overlay-text-shadow flex items-center space-x-1.5 z-50 animate-pulse pointer-events-none"><span class="text-xs">🚫</span><span>노고존 정지 (0.0kts)</span></div>`;
+      badgeHtml = `<div class="absolute -top-12 left-1/2 -translate-x-1/2 px-2.5 py-1 rounded-xl bg-gradient-to-r from-red-800/75 via-rose-800/75 to-slate-900/75 border-2 border-rose-400/70 text-[11px] font-black text-white whitespace-nowrap shadow-2xl overlay-text-shadow flex items-center space-x-1.5 z-50 pointer-events-none"><span class="text-xs">🚫</span><span>노고존 정지 (0.0kts)</span></div>`;
       labelText = `${p.name}-🚫노고존(0.0k)`;
       borderColor = '#f43f5e';
     } else {
       const remSec = Math.max(0, 5.0 - (p.noGoTimeSec || 0)).toFixed(1);
-      badgeHtml = `<div class="absolute -top-12 left-1/2 -translate-x-1/2 px-2.5 py-1 rounded-xl bg-gradient-to-r from-amber-600/35 to-rose-600/35 border-2 border-amber-300/70 text-[11px] font-black text-white whitespace-nowrap shadow-2xl backdrop-blur-[2px] overlay-text-shadow flex items-center space-x-1.5 z-50 pointer-events-none"><span class="text-xs">⚠️</span><span>노고존 감속 (${remSec}s)</span></div>`;
+      badgeHtml = `<div class="absolute -top-12 left-1/2 -translate-x-1/2 px-2.5 py-1 rounded-xl bg-gradient-to-r from-amber-800/75 to-rose-800/75 border-2 border-amber-300/70 text-[11px] font-black text-white whitespace-nowrap shadow-2xl overlay-text-shadow flex items-center space-x-1.5 z-50 pointer-events-none"><span class="text-xs">⚠️</span><span>노고존 감속 (${remSec}s)</span></div>`;
       labelText = `${p.name}-⚠️노고존-${speedStr}`;
       borderColor = '#f59e0b';
     }
@@ -351,8 +351,8 @@ function getGameBoatMarkerHtml(p) {
       ${getGameBoatSvg(p)}
       <div class="absolute inset-0 pointer-events-none map-upright-center">
         ${badgeHtml}
-        <div class="absolute left-6 -top-3 px-2 py-0.5 rounded-full border text-[10px] font-extrabold text-white whitespace-nowrap shadow-xl flex items-center space-x-1.5 z-40 pointer-events-none backdrop-blur-[2px] overlay-text-shadow" style="border-color: ${borderColor}; ${pillExtraStyle}">
-          <span class="w-2 h-2 rounded-full ${p.isDemoGhost ? '' : 'animate-pulse'}" style="background-color: ${dotColor};"></span>
+        <div class="absolute left-6 -top-3 px-2 py-0.5 rounded-full border text-[10px] font-extrabold text-white whitespace-nowrap shadow-xl flex items-center space-x-1.5 z-40 pointer-events-none overlay-text-shadow" style="border-color: ${borderColor}; ${pillExtraStyle}">
+          <span class="w-2 h-2 rounded-full" style="background-color: ${dotColor};"></span>
           <span class="text-white font-extrabold tracking-tight">${labelText}</span>
         </div>
       </div>
@@ -405,7 +405,7 @@ function getHangangBusMarkerHtml(bus, width = 36, height = 66) {
     <div class="relative flex items-center justify-center pointer-events-auto cursor-pointer">
       ${getHangangBusSvg(bus, width, height)}
       <div class="absolute inset-0 pointer-events-none map-upright-center">
-        <div class="absolute -top-10 left-1/2 -translate-x-1/2 px-2.5 py-1 rounded-xl bg-gradient-to-r from-blue-950/35 via-sky-900/35 to-indigo-950/35 border-2 border-cyan-400/75 text-[11px] font-black text-white whitespace-nowrap shadow-2xl backdrop-blur-[2px] overlay-text-shadow flex items-center space-x-1.5 z-50 pointer-events-none">
+        <div class="absolute -top-10 left-1/2 -translate-x-1/2 px-2.5 py-1 rounded-xl bg-gradient-to-r from-blue-950/70 via-sky-900/70 to-indigo-950/70 border-2 border-cyan-400/75 text-[11px] font-black text-white whitespace-nowrap shadow-2xl overlay-text-shadow flex items-center space-x-1.5 z-50 pointer-events-none">
           <span class="text-xs">🚌</span>
           <span class="text-cyan-300 font-extrabold">${bus.name}</span>
           <span class="text-white">(${bus.destination}행 ${bus.speedKnots ? bus.speedKnots.toFixed(1) : '17.6'}k)</span>
@@ -596,28 +596,58 @@ function renderGamePlayerTrail(p, isFull) {
       cumDist += segDist;
       pts.push({ lat: cur.lat, lon: cur.lon, dist: cumDist });
     }
-    if (pts.length < 2) return;
-
-    let lg = gamePlayerTrails[p.id];
-    if (!lg || typeof lg.clearLayers !== 'function') {
-      lg = L.layerGroup().addTo(map);
-      gamePlayerTrails[p.id] = lg;
-    } else {
-      lg.clearLayers();
+    if (pts.length < 2) {
+      const existing = gamePlayerTrails[p.id];
+      if (existing && Array.isArray(existing._wakeBands)) {
+        existing._wakeBands.forEach(band => band.setLatLngs([]));
+      }
+      return;
     }
 
-    for (let i = 0; i < pts.length - 1; i++) {
-      const p1 = pts[i];
-      const p2 = pts[i + 1];
-      const t = Math.max(0, Math.min(1, ((p1.dist + p2.dist) * 0.5) / maxDistM));
-      L.polyline([[p1.lat, p1.lon], [p2.lat, p2.lon]], {
-        color: boatColor,
-        weight: parseFloat(Math.max(1.0, (isGhost ? 2.0 : 3.2) - 1.6 * t).toFixed(2)),
-        opacity: parseFloat(Math.max(0.04, (isGhost ? 0.42 : 0.90) * Math.pow(1.0 - t, 1.4)).toFixed(3)),
-        dashArray: isGhost ? '4, 6' : null,
-        lineCap: 'round',
-        lineJoin: 'round'
-      }).addTo(lg);
+    let lg = gamePlayerTrails[p.id];
+    if (!lg || typeof lg.clearLayers !== 'function' || !Array.isArray(lg._wakeBands) || lg._wakeGhost !== isGhost || lg._wakeColor !== boatColor) {
+      if (lg) {
+        try { map.removeLayer(lg); } catch (_) {}
+      }
+      lg = L.layerGroup().addTo(map);
+      lg._wakeGhost = isGhost;
+      lg._wakeColor = boatColor;
+      lg._wakeBands = [];
+      for (let b = 0; b < 5; b++) {
+        const tMid = (b + 0.5) / 5;
+        lg._wakeBands.push(
+          L.polyline([], {
+            color: boatColor,
+            weight: parseFloat(Math.max(1.0, (isGhost ? 2.0 : 3.2) - 1.6 * tMid).toFixed(2)),
+            opacity: parseFloat(Math.max(0.06, (isGhost ? 0.42 : 0.90) * Math.pow(1.0 - tMid, 1.4)).toFixed(3)),
+            dashArray: isGhost ? '4, 6' : null,
+            lineCap: 'round',
+            lineJoin: 'round',
+            interactive: false
+          }).addTo(lg)
+        );
+      }
+      gamePlayerTrails[p.id] = lg;
+    }
+
+    const bandPts = [[], [], [], [], []];
+    for (let i = 0; i < pts.length; i++) {
+      const pCur = pts[i];
+      const idx = Math.min(4, Math.max(0, Math.floor((pCur.dist / maxDistM) * 5)));
+      if (i > 0) {
+        const pPrev = pts[i - 1];
+        const prevIdx = Math.min(4, Math.max(0, Math.floor((pPrev.dist / maxDistM) * 5)));
+        if (idx !== prevIdx) {
+          for (let b = prevIdx + 1; b < idx; b++) {
+            bandPts[b].push([pPrev.lat, pPrev.lon], [pCur.lat, pCur.lon]);
+          }
+          bandPts[idx].push([pPrev.lat, pPrev.lon]);
+        }
+      }
+      bandPts[idx].push([pCur.lat, pCur.lon]);
+    }
+    for (let b = 0; b < 5; b++) {
+      lg._wakeBands[b].setLatLngs(bandPts[b].length >= 2 ? bandPts[b] : []);
     }
   }
 }
