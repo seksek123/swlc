@@ -22,8 +22,38 @@
       margin: 0;
       padding: 0;
     }
-    #map {
+    #mapViewport {
+      --map-rot: 0deg;
       background-color: #020617 !important;
+    }
+    #map {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      transform-origin: 50% 50%;
+      transform: translate(-50%, -50%) rotate(var(--map-rot, 0deg));
+      will-change: transform;
+      background-color: #020617 !important;
+    }
+    #map.map-rot-animating {
+      transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    #mapViewport > .leaflet-control-container {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      z-index: 15;
+    }
+    #mapViewport > .leaflet-control-container .leaflet-control {
+      pointer-events: auto;
+    }
+    .map-upright-center {
+      transform: rotate(calc(-1 * var(--map-rot, 0deg)));
+      transform-origin: 50% 50%;
+    }
+    .map-upright-bottom {
+      transform: rotate(calc(-1 * var(--map-rot, 0deg)));
+      transform-origin: 50% 100%;
     }
     .leaflet-container {
       background-color: #020617 !important;
@@ -105,6 +135,10 @@
       pointer-events: none !important;
       background: transparent !important;
       border: none !important;
+    }
+    .bridge-deck-label > div {
+      transform: rotate(calc(-1 * var(--map-rot, 0deg)));
+      transform-origin: 50% 50%;
     }
 
     /* Neon Panel Styling (86% transparent background, 100% opaque font) */

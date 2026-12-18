@@ -302,38 +302,6 @@ app.post('/api/game/wind', requireLocalAdmin, (req, res) => {
   res.json({ success: true, speedKnots: nextSpeed, direction: courseContext.windDirection });
 });
 
-app.post('/api/game/course-direction', requireLocalAdmin, (req, res) => {
-  if (gameEngine.status === 'COUNTDOWN_30S' || gameEngine.status === 'RACING') {
-    return res.status(400).json({
-      success: false,
-      error: 'RACE_ACTIVE',
-      message: '카운트다운 또는 경기 진행 중에는 경기장 방향을 회전할 수 없습니다.'
-    });
-  }
-
-  const body = req.body || {};
-  let result = null;
-  if (body.resetDefault === true) {
-    result = courseContext.resetDefaultMarks();
-  } else {
-    const dir = Number(body.directionDeg);
-    if (!Number.isFinite(dir)) {
-      return res.status(400).json({
-        success: false,
-        error: 'INVALID_DIRECTION',
-        message: '유효한 경기장 방위각(0°~359°)이 필요합니다.'
-      });
-    }
-    result = courseContext.rotateCourse(dir, { persist: body.persist !== false });
-  }
-
-  gameEngine.windDirection = courseContext.windDirection;
-  gameEngine.repositionWaitingPlayers();
-  broadcast({ type: 'MARKS_UPDATED', marks: courseContext.marks, windDirection: courseContext.windDirection });
-  gameEngine.broadcastGameState();
-  res.json({ success: true, marks: result.marks, windDirection: result.windDirection });
-});
-
 app.get('/api/game/trail-mode', (req, res) => {
   res.json({ success: true, isFullTrailMode: courseContext.isFullTrailMode });
 });
@@ -460,22 +428,6 @@ wss.on('connection', (ws, req) => {
         } else if (msg.isFullTrailMode !== undefined) {
           courseContext.setTrailMode(msg.isFullTrailMode);
           broadcast({ type: 'TRAIL_MODE_UPDATE', data: { isFullTrailMode: courseContext.isFullTrailMode } });
-          gameEngine.broadcastGameState();
-        }
-      } else if (msg.type === 'SET_COURSE_DIRECTION') {
-        if (!isAdminWs) {
-          ws.send(JSON.stringify({ type: 'ERROR', message: '경기장 방향 회전 권한은 로컬 서버(localhost) 또는 운영자 인증(ADMIN_KEY)이 필요합니다.' }));
-        } else if (gameEngine.status === 'COUNTDOWN_30S' || gameEngine.status === 'RACING') {
-          ws.send(JSON.stringify({ type: 'ERROR', message: '카운트다운 또는 경기 진행 중에는 경기장 방향을 회전할 수 없습니다.' }));
-        } else {
-          if (msg.resetDefault === true) {
-            courseContext.resetDefaultMarks();
-          } else if (Number.isFinite(Number(msg.directionDeg))) {
-            courseContext.rotateCourse(Number(msg.directionDeg), { persist: Boolean(msg.persist) });
-          }
-          gameEngine.windDirection = courseContext.windDirection;
-          gameEngine.repositionWaitingPlayers();
-          broadcast({ type: 'MARKS_UPDATED', marks: courseContext.marks, windDirection: courseContext.windDirection });
           gameEngine.broadcastGameState();
         }
       }

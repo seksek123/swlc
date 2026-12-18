@@ -52,12 +52,18 @@ function updateWindHudDisplay() {
 
   const hudShiftBadge = document.getElementById('hudWindShiftBadge');
   if (hudShiftBadge) {
-    hudShiftBadge.textContent = `코스 정렬 (${Math.round(BASE_WIND_FROM)}°) · 드래그 회전`;
+    const rotRounded = Math.round(((mapRotationDeg % 360) + 360) % 360);
+    hudShiftBadge.textContent = rotRounded === 0 ? '화면 정북 (0°)' : `화면 회전 ${rotRounded}°`;
   }
 
   const arrow = document.getElementById('windCompassArrow');
   if (arrow) {
     arrow.style.transform = `rotate(${TRUE_WIND_FROM}deg)`;
+  }
+
+  const rose = document.getElementById('windCompassRose');
+  if (rose) {
+    rose.style.transform = `rotate(${mapRotationDeg}deg)`;
   }
 
   const windMini = document.getElementById('windMiniSummary');
@@ -116,7 +122,14 @@ function updateBigClock() {
 setInterval(updateBigClock, 1000);
 updateBigClock();
 
-// Initialize Leaflet Map (Han River Nanji Race Area)
+// Initialize Leaflet Map (Han River Nanji Race Area inside oversized rotatable #mapViewport)
+let mapRotationDeg = 0;
+let isDraggingCompass = false;
+try {
+  const savedRot = parseFloat(localStorage.getItem('swlc_map_rotation_deg'));
+  if (Number.isFinite(savedRot)) mapRotationDeg = ((savedRot % 360) + 360) % 360;
+} catch (_) {}
+
 const map = L.map('map', {
   center: [37.5608, 126.8815],
   zoom: 16,
@@ -128,6 +141,98 @@ const map = L.map('map', {
   zoomControl: false,
   attributionControl: false
 });
+
+function syncRotatedMapSize() {
+  if (typeof document === 'undefined' || !map) return;
+  const viewport = document.getElementById('mapViewport');
+  const mapEl = document.getElementById('map');
+  if (!viewport || !mapEl) return;
+
+  // Keep Leaflet zoom/layer controls anchored upright on visible viewport corners
+  if (map._controlContainer && map._controlContainer.parentNode !== viewport) {
+    viewport.appendChild(map._controlContainer);
+  }
+
+  const w = viewport.clientWidth || window.innerWidth || 1280;
+  const h = viewport.clientHeight || window.innerHeight || 720;
+  const side = Math.ceil(Math.hypot(w, h)) + 48;
+  mapEl.style.width = `${side}px`;
+  mapEl.style.height = `${side}px`;
+  if (typeof map.invalidateSize === 'function') {
+    map.invalidateSize({ animate: false, pan: false });
+  }
+}
+syncRotatedMapSize();
+
+(function patchLeafletForRotation() {
+  if (typeof L === 'undefined' || !map) return;
+  if (L.DomUtil && typeof L.DomUtil.getScale === 'function' && !L.DomUtil._swlcOrigGetScale) {
+    L.DomUtil._swlcOrigGetScale = L.DomUtil.getScale;
+    L.DomUtil.getScale = function (el) {
+      const res = L.DomUtil._swlcOrigGetScale(el);
+      if (el && (el.id === 'map' || (typeof el.closest === 'function' && el.closest('#map')))) {
+        return { x: 1, y: 1, boundingClientRect: res.boundingClientRect };
+      }
+      return res;
+    };
+  }
+
+  if (L.Draggable && L.Draggable.prototype && typeof L.Draggable.prototype._onMove === 'function' && !L.Draggable.prototype._swlcOrigOnMove) {
+    L.Draggable.prototype._swlcOrigOnMove = L.Draggable.prototype._onMove;
+    L.Draggable.prototype._onMove = function (e) {
+      const deg = (typeof mapRotationDeg === 'number') ? mapRotationDeg : 0;
+      const hasMultiTouch = e && e.touches && e.touches.length > 1;
+      const inMap = this._element && (this._element.id === 'map' || (typeof this._element.closest === 'function' && this._element.closest('#map')));
+      if ((deg % 360) !== 0 && !hasMultiTouch && inMap && this._startPoint && e) {
+        const pt = (e.touches && e.touches.length === 1) ? e.touches[0] : e;
+        if (Number.isFinite(pt.clientX) && Number.isFinite(pt.clientY)) {
+          const dx = pt.clientX - this._startPoint.x;
+          const dy = pt.clientY - this._startPoint.y;
+          const rad = (-deg * Math.PI) / 180;
+          const cos = Math.cos(rad);
+          const sin = Math.sin(rad);
+          const rotPt = {
+            clientX: this._startPoint.x + (dx * cos - dy * sin),
+            clientY: this._startPoint.y + (dx * sin + dy * cos)
+          };
+          const proxy = {
+            type: e.type,
+            clientX: rotPt.clientX,
+            clientY: rotPt.clientY,
+            touches: e.touches ? [rotPt] : undefined,
+            target: e.target,
+            srcElement: e.srcElement,
+            preventDefault: () => { if (typeof e.preventDefault === 'function') e.preventDefault(); },
+            stopPropagation: () => { if (typeof e.stopPropagation === 'function') e.stopPropagation(); }
+          };
+          return L.Draggable.prototype._swlcOrigOnMove.call(this, proxy);
+        }
+      }
+      return L.Draggable.prototype._swlcOrigOnMove.call(this, e);
+    };
+  }
+
+  if (typeof map.mouseEventToContainerPoint === 'function' && !map._swlcOrigMouseToContainer) {
+    map._swlcOrigMouseToContainer = map.mouseEventToContainerPoint;
+    map.mouseEventToContainerPoint = function (e) {
+      const deg = (typeof mapRotationDeg === 'number') ? mapRotationDeg : 0;
+      const viewport = (typeof document !== 'undefined') ? document.getElementById('mapViewport') : null;
+      if (!viewport || (deg % 360) === 0 || !e || !Number.isFinite(e.clientX) || !Number.isFinite(e.clientY)) {
+        return map._swlcOrigMouseToContainer.call(this, e);
+      }
+      const vpRect = viewport.getBoundingClientRect();
+      const cx = vpRect.left + vpRect.width / 2;
+      const cy = vpRect.top + vpRect.height / 2;
+      const dx = e.clientX - cx;
+      const dy = e.clientY - cy;
+      const rad = (-deg * Math.PI) / 180;
+      const cos = Math.cos(rad);
+      const sin = Math.sin(rad);
+      const size = this.getSize();
+      return L.point(size.x / 2 + (dx * cos - dy * sin), size.y / 2 + (dx * sin + dy * cos));
+    };
+  }
+})();
 
 // Dedicated Bridge Deck Pane strictly ABOVE boats/buses (markerPane: 600) and BELOW tooltips/popups (650/700)
 const bridgeDeckPane = map.createPane('bridgeDeckPane');
@@ -374,132 +479,74 @@ function updateMarksDraggableState() {
       }
     }
   });
-  updateCompassInteractiveState();
 }
 
-let isDraggingCompass = false;
-let compassDragBaseMarks = null;
-let compassDragBaseWind = 317.0;
-let compassLastWsSendMs = 0;
-let compassLastAngleDeg = null;
-
-function isCourseRotatable() {
-  if (typeof hasAdminAccess === 'function' && !hasAdminAccess()) return false;
-  if (typeof currentGameStatus !== 'undefined' && (currentGameStatus === 'COUNTDOWN_30S' || currentGameStatus === 'RACING')) return false;
-  return true;
+function normalizeDeg(deg) {
+  return ((Number(deg) % 360) + 360) % 360;
 }
 
-function updateCompassInteractiveState() {
-  const canRotate = isCourseRotatable();
-  const dial = document.getElementById('windCompassDial');
-  const ring = document.getElementById('windCompassRing');
-  const resetBtn = document.getElementById('btnResetCourseDir');
-
-  if (dial) {
-    dial.classList.toggle('cursor-grab', canRotate);
-    dial.classList.toggle('active:cursor-grabbing', canRotate);
-    dial.classList.toggle('cursor-not-allowed', !canRotate);
-    dial.classList.toggle('opacity-70', !canRotate);
-    dial.title = canRotate
-      ? '나침반을 드래그하거나 휠을 돌려 경기장 방향(0°~359°)을 회전할 수 있습니다 (더블클릭: 기본 317° 복원)'
-      : '대기/정지 상태의 운영자 모드에서만 나침반으로 경기장을 회전할 수 있습니다';
-  }
-  if (ring) {
-    ring.classList.toggle('border-cyan-500/60', canRotate);
-    ring.classList.toggle('border-slate-600/70', !canRotate);
-  }
-  if (resetBtn) {
-    resetBtn.disabled = !canRotate;
-    resetBtn.classList.toggle('opacity-40', !canRotate);
-    resetBtn.classList.toggle('cursor-not-allowed', !canRotate);
-    resetBtn.classList.toggle('pointer-events-none', !canRotate);
-  }
+function getHorizontalMapRotationDeg() {
+  return Math.round(normalizeDeg(270 - (TRUE_WIND_FROM || 317))) % 360;
 }
 
-function previewCourseRotationLocal(targetDeg) {
-  if (!compassDragBaseMarks) return;
-  const target = ((Number(targetDeg) % 360) + 360) % 360;
-  const m1 = compassDragBaseMarks.mark1;
-  const m4 = compassDragBaseMarks.mark4;
-  const pivotLat = (m1.lat + m4.lat) / 2;
-  const pivotLon = (m1.lon + m4.lon) / 2;
-  const cosLat = Math.cos((pivotLat * Math.PI) / 180) || 0.7927;
-  const deltaRad = ((target - compassDragBaseWind) * Math.PI) / 180;
-  const cosD = Math.cos(deltaRad);
-  const sinD = Math.sin(deltaRad);
+function getVerticalMapRotationDeg() {
+  return Math.round(normalizeDeg(360 - (TRUE_WIND_FROM || 317))) % 360;
+}
 
-  const rotated = {};
-  for (const key of ['rc', 'pin', 'mark1', 'mark2', 'mark4']) {
-    const src = compassDragBaseMarks[key];
-    if (!src) continue;
-    const dEastM = (src.lon - pivotLon) * 111000 * cosLat;
-    const dNorthM = (src.lat - pivotLat) * 111000;
-    const rotEast = dEastM * cosD + dNorthM * sinD;
-    const rotNorth = -dEastM * sinD + dNorthM * cosD;
-    rotated[key] = {
-      lat: pivotLat + rotNorth / 111000,
-      lon: pivotLon + rotEast / (111000 * cosLat),
-      title: src.title,
-      color: src.color
-    };
+function updateMapRotationPresetButtons() {
+  const cur = Math.round(normalizeDeg(mapRotationDeg)) % 360;
+  const hDeg = getHorizontalMapRotationDeg();
+  const vDeg = getVerticalMapRotationDeg();
+  const angleDiff = (a, b) => Math.abs(((a - b + 540) % 360) - 180);
+
+  const presets = [
+    { id: 'btnMapRotHoriz', active: angleDiff(cur, hDeg) <= 2 },
+    { id: 'btnMapRotVert', active: angleDiff(cur, vDeg) <= 2 },
+    { id: 'btnMapRotNorth', active: angleDiff(cur, 0) <= 2 }
+  ];
+  presets.forEach(({ id, active }) => {
+    const btn = document.getElementById(id);
+    if (!btn) return;
+    btn.className = active
+      ? 'px-1 py-0.5 rounded bg-cyan-950/90 text-cyan-200 border border-cyan-400 text-[10px] font-black transition cursor-pointer shadow'
+      : 'px-1 py-0.5 rounded bg-slate-800/80 hover:bg-cyan-900/70 text-slate-200 border border-slate-600/70 text-[10px] font-bold transition cursor-pointer';
+  });
+}
+
+function setMapRotation(deg, options = {}) {
+  mapRotationDeg = Math.round(normalizeDeg(deg) * 10) / 10;
+  const viewport = (typeof document !== 'undefined') ? document.getElementById('mapViewport') : null;
+  const mapEl = (typeof document !== 'undefined') ? document.getElementById('map') : null;
+  const rose = (typeof document !== 'undefined') ? document.getElementById('windCompassRose') : null;
+
+  if (mapEl) {
+    if (options.animate) mapEl.classList.add('map-rot-animating');
+    else mapEl.classList.remove('map-rot-animating');
+  }
+  if (viewport) {
+    viewport.style.setProperty('--map-rot', `${mapRotationDeg}deg`);
+  }
+  if (rose) {
+    rose.style.transition = options.animate ? '' : 'none';
+    rose.style.transform = `rotate(${mapRotationDeg}deg)`;
   }
 
-  BASE_WIND_FROM = target;
-  TRUE_WIND_FROM = target;
   updateWindHudDisplay();
-  renderMarks(rotated);
-  drawGameCourseGuideLine();
-}
+  updateMapRotationPresetButtons();
 
-function applyCourseDirection(directionDeg, persist = true) {
-  if (!isCourseRotatable()) return;
-  const deg = Math.round((((Number(directionDeg) % 360) + 360) % 360) * 10) / 10;
-
-  if (!persist && typeof ws !== 'undefined' && ws && ws.readyState === WebSocket.OPEN) {
-    const now = Date.now();
-    if (now - compassLastWsSendMs >= 75) {
-      compassLastWsSendMs = now;
-      ws.send(JSON.stringify({ type: 'SET_COURSE_DIRECTION', directionDeg: deg, persist: false }));
-    }
-    return;
+  if (options.persist !== false) {
+    try { localStorage.setItem('swlc_map_rotation_deg', String(mapRotationDeg)); } catch (_) {}
   }
-
-  fetch('/api/game/course-direction', {
-    method: 'POST',
-    headers: typeof getAdminHeaders === 'function' ? getAdminHeaders() : { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ directionDeg: deg, persist: !!persist })
-  }).then(async (r) => {
-    const data = await r.json().catch(() => ({}));
-    if (r.status === 403 && typeof handleAdminForbiddenResponse === 'function') {
-      handleAdminForbiddenResponse(data);
-      return;
-    }
-    if (data && data.success && data.marks) {
-      renderMarks(data.marks);
-      recomputeWindVectors();
-      drawGameCourseGuideLine();
-    }
-  }).catch(() => {});
 }
 
-function resetCourseDirection() {
-  if (!isCourseRotatable()) return;
-  fetch('/api/game/course-direction', {
-    method: 'POST',
-    headers: typeof getAdminHeaders === 'function' ? getAdminHeaders() : { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ resetDefault: true })
-  }).then(async (r) => {
-    const data = await r.json().catch(() => ({}));
-    if (r.status === 403 && typeof handleAdminForbiddenResponse === 'function') {
-      handleAdminForbiddenResponse(data);
-      return;
-    }
-    if (data && data.success && data.marks) {
-      renderMarks(data.marks);
-      recomputeWindVectors();
-      drawGameCourseGuideLine();
-    }
-  }).catch(() => {});
+function setMapRotationPreset(preset) {
+  if (preset === 'horizontal') {
+    setMapRotation(getHorizontalMapRotationDeg(), { animate: true, persist: true });
+  } else if (preset === 'vertical') {
+    setMapRotation(getVerticalMapRotationDeg(), { animate: true, persist: true });
+  } else {
+    setMapRotation(0, { animate: true, persist: true });
+  }
 }
 
 function initWindCompassDrag() {
@@ -507,82 +554,55 @@ function initWindCompassDrag() {
   const dial = document.getElementById('windCompassDial');
   if (!dial) return;
 
-  const getCompassAngleFromPointer = (clientX, clientY) => {
+  let dragStartPointerAngle = 0;
+  let dragStartMapRot = 0;
+
+  const getPointerAngle = (clientX, clientY) => {
     const rect = dial.getBoundingClientRect();
     const cx = rect.left + rect.width / 2;
     const cy = rect.top + rect.height / 2;
-    const dx = clientX - cx;
-    const dy = clientY - cy;
-    return (Math.round((Math.atan2(dx, -dy) * 180) / Math.PI) + 360) % 360;
+    return (Math.atan2(clientX - cx, -(clientY - cy)) * 180) / Math.PI;
   };
 
   dial.addEventListener('pointerdown', (e) => {
-    if (!isCourseRotatable()) {
-      if (typeof hasAdminAccess === 'function' && !hasAdminAccess() && typeof isAdminKeyEnabled !== 'undefined' && isAdminKeyEnabled && typeof openAdminAuthModal === 'function') {
-        openAdminAuthModal('경기장 회전에는 운영자 인증이 필요합니다.');
-      }
-      return;
-    }
     e.preventDefault();
     e.stopPropagation();
     isDraggingCompass = true;
-    compassDragBaseMarks = JSON.parse(JSON.stringify(PLUS_MARKS));
-    compassDragBaseWind = TRUE_WIND_FROM;
-    const arrow = document.getElementById('windCompassArrow');
-    if (arrow) arrow.style.transition = 'none';
+    dragStartPointerAngle = getPointerAngle(e.clientX, e.clientY);
+    dragStartMapRot = mapRotationDeg;
     if (dial.setPointerCapture) {
       try { dial.setPointerCapture(e.pointerId); } catch (_) {}
     }
-    const deg = getCompassAngleFromPointer(e.clientX, e.clientY);
-    compassLastAngleDeg = deg;
-    previewCourseRotationLocal(deg);
-    applyCourseDirection(deg, false);
   });
 
   dial.addEventListener('pointermove', (e) => {
     if (!isDraggingCompass) return;
     e.preventDefault();
-    const deg = getCompassAngleFromPointer(e.clientX, e.clientY);
-    compassLastAngleDeg = deg;
-    previewCourseRotationLocal(deg);
-    applyCourseDirection(deg, false);
+    const curAngle = getPointerAngle(e.clientX, e.clientY);
+    const delta = ((curAngle - dragStartPointerAngle + 540) % 360) - 180;
+    setMapRotation(dragStartMapRot + delta, { animate: false, persist: false });
   });
 
-  const finishCompassDrag = (e) => {
+  const finishDrag = () => {
     if (!isDraggingCompass) return;
     isDraggingCompass = false;
-    const arrow = document.getElementById('windCompassArrow');
-    if (arrow) arrow.style.transition = '';
-    const finalDeg = (e && Number.isFinite(e.clientX) && Number.isFinite(e.clientY))
-      ? getCompassAngleFromPointer(e.clientX, e.clientY)
-      : compassLastAngleDeg;
-    compassDragBaseMarks = null;
-    if (finalDeg !== null && finalDeg !== undefined) {
-      applyCourseDirection(finalDeg, true);
-    }
+    setMapRotation(mapRotationDeg, { animate: false, persist: true });
   };
 
-  dial.addEventListener('pointerup', finishCompassDrag);
-  dial.addEventListener('pointercancel', finishCompassDrag);
+  dial.addEventListener('pointerup', finishDrag);
+  dial.addEventListener('pointercancel', finishDrag);
 
   dial.addEventListener('wheel', (e) => {
-    if (!isCourseRotatable()) return;
     e.preventDefault();
     e.stopPropagation();
     const step = e.deltaY < 0 ? 5 : -5;
-    const nextDeg = (Math.round(TRUE_WIND_FROM) + step + 360) % 360;
-    compassDragBaseMarks = JSON.parse(JSON.stringify(PLUS_MARKS));
-    compassDragBaseWind = TRUE_WIND_FROM;
-    previewCourseRotationLocal(nextDeg);
-    compassDragBaseMarks = null;
-    applyCourseDirection(nextDeg, true);
+    setMapRotation(mapRotationDeg + step, { animate: false, persist: true });
   }, { passive: false });
 
   dial.addEventListener('dblclick', (e) => {
-    if (!isCourseRotatable()) return;
     e.preventDefault();
     e.stopPropagation();
-    resetCourseDirection();
+    setMapRotationPreset('north');
   });
 }
 
@@ -590,7 +610,7 @@ function updateFixedMark(id, lat, lon, title, color) {
   const canDrag = isMarkDraggable();
   const cursorClass = canDrag ? 'cursor-grab active:cursor-grabbing' : 'cursor-default';
   const iconHtml = `
-    <div class="flex flex-col items-center justify-end ${cursorClass} select-none" style="width: 140px; height: 75px; transform: translate3d(0,0,0); pointer-events: auto;">
+    <div class="flex flex-col items-center justify-end ${cursorClass} select-none map-upright-bottom" style="width: 140px; height: 75px; pointer-events: auto;">
       <div class="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-slate-950/25 border-2 text-white shadow-2xl whitespace-nowrap flex items-center space-x-1 mb-1 backdrop-blur-[2px] overlay-text-shadow" style="background-color: rgba(2, 6, 23, 0.25); border-color:${color}; box-shadow: 0 0 12px ${color}80;">
         <span>${title}</span>
       </div>
@@ -890,6 +910,9 @@ function initWindStreamLayer() {
   }
 }
 
+if (typeof window !== 'undefined') {
+  window.addEventListener('resize', syncRotatedMapSize);
+}
 initWindStreamLayer();
 initWindCompassDrag();
-updateCompassInteractiveState();
+setMapRotation(mapRotationDeg, { animate: false, persist: false });

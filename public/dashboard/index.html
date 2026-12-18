@@ -125,8 +125,10 @@
   <!-- Main Map Area & Transparent Overlays -->
   <div class="relative flex-1 w-full h-full overflow-hidden">
 
-    <!-- Leaflet Map Canvas -->
-    <div id="map" class="w-full h-full bg-slate-950 z-0"></div>
+    <!-- Leaflet Rotatable Map Viewport (oversized square #map prevents exposed corners at any rotation angle) -->
+    <div id="mapViewport" class="relative w-full h-full overflow-hidden bg-slate-950 z-0">
+      <div id="map" class="bg-slate-950"></div>
+    </div>
 
     <!-- Top Center Game Clock & Neon Countdown / Elapsed Timer (Transparent Glass) -->
     <div id="officialClockContainer" class="absolute top-3 left-1/2 -translate-x-1/2 z-20 flex flex-col items-center pointer-events-none transition-all duration-200">
@@ -269,20 +271,21 @@
 
         <div id="windHudBody">
           <div class="mt-2 flex items-center justify-between">
-            <div id="windCompassDial" class="relative w-16 h-16 flex items-center justify-center flex-shrink-0 touch-none select-none cursor-grab active:cursor-grabbing rounded-full group" title="드래그 또는 휠로 경기장 방향(0°~359°) 회전 (더블클릭: 기본 317° 복원)">
-              <div id="windCompassRing" class="absolute inset-0 rounded-full border-2 border-cyan-500/60 group-hover:border-cyan-300 bg-slate-900/25 flex items-center justify-center shadow-inner transition-colors" style="background-color: rgba(15, 23, 42, 0.25);">
-                <span class="absolute top-0.5 text-[8px] font-black text-rose-400 pointer-events-none">N</span>
-                <span class="absolute bottom-0.5 text-[8px] font-bold text-slate-400 pointer-events-none">S</span>
-                <span class="absolute right-1 text-[8px] font-bold text-slate-400 pointer-events-none">E</span>
-                <span class="absolute left-1 text-[8px] font-bold text-slate-400 pointer-events-none">W</span>
-              </div>
-              <div id="windCompassArrow" class="absolute w-full h-full flex items-center justify-center transition-transform duration-300 pointer-events-none" style="transform: rotate(317deg);">
-                <svg width="18" height="44" viewBox="0 0 18 44" fill="none" class="drop-shadow-[0_0_6px_rgba(56,189,248,0.85)]">
-                  <polygon points="9,40 3,26 15,26" fill="#38bdf8"/>
-                  <line x1="9" y1="26" x2="9" y2="5" stroke="#38bdf8" stroke-width="2.5" stroke-linecap="round"/>
-                  <polygon points="9,4 3,14 15,14" fill="#ef4444"/>
-                  <circle cx="9" cy="8" r="2.2" fill="#ffffff" stroke="#ef4444" stroke-width="1"/>
-                </svg>
+            <div id="windCompassDial" class="relative w-16 h-16 flex items-center justify-center flex-shrink-0 touch-none select-none cursor-grab active:cursor-grabbing rounded-full group" title="나침반을 드래그하거나 휠을 돌려 경기장 배경(화면)을 360° 회전합니다 (더블클릭: 정북 0°)">
+              <div id="windCompassRing" class="absolute inset-0 rounded-full border-2 border-cyan-500/60 group-hover:border-cyan-300 bg-slate-900/25 shadow-inner transition-colors" style="background-color: rgba(15, 23, 42, 0.25);"></div>
+              <div id="windCompassRose" class="absolute inset-0 transition-transform duration-300 pointer-events-none" style="transform: rotate(0deg);">
+                <span class="absolute top-0.5 left-1/2 -translate-x-1/2 text-[8px] font-black text-rose-400">N</span>
+                <span class="absolute bottom-0.5 left-1/2 -translate-x-1/2 text-[8px] font-bold text-slate-400">S</span>
+                <span class="absolute right-1 top-1/2 -translate-y-1/2 text-[8px] font-bold text-slate-400">E</span>
+                <span class="absolute left-1 top-1/2 -translate-y-1/2 text-[8px] font-bold text-slate-400">W</span>
+                <div id="windCompassArrow" class="absolute inset-0 flex items-center justify-center transition-transform duration-300 pointer-events-none" style="transform: rotate(317deg);">
+                  <svg width="18" height="44" viewBox="0 0 18 44" fill="none" class="drop-shadow-[0_0_6px_rgba(56,189,248,0.85)]">
+                    <polygon points="9,40 3,26 15,26" fill="#38bdf8"/>
+                    <line x1="9" y1="26" x2="9" y2="5" stroke="#38bdf8" stroke-width="2.5" stroke-linecap="round"/>
+                    <polygon points="9,4 3,14 15,14" fill="#ef4444"/>
+                    <circle cx="9" cy="8" r="2.2" fill="#ffffff" stroke="#ef4444" stroke-width="1"/>
+                  </svg>
+                </div>
               </div>
               <div class="w-3 h-3 rounded-full bg-slate-950 border border-cyan-400 z-10 shadow pointer-events-none"></div>
             </div>
@@ -298,9 +301,17 @@
                 <span id="hudWindCompassStr" class="text-xs text-slate-200 font-bold">(북서풍 NW)</span>
               </div>
               <div class="flex items-center justify-between gap-1 text-[10px] text-slate-300 font-mono mt-0.5">
-                <span id="hudWindShiftBadge" class="text-amber-300 font-bold truncate" title="나침반을 드래그하거나 마우스 휠을 돌려 경기장 전체 방향을 회전합니다">나침반 드래그 회전</span>
-                <button id="btnResetCourseDir" type="button" onclick="resetCourseDirection()" class="px-1.5 py-0.5 rounded bg-slate-800/80 hover:bg-cyan-900/70 text-cyan-200 border border-cyan-500/45 text-[9px] font-bold transition flex-shrink-0 cursor-pointer" title="기본 경기장 방향(317°)으로 복원">
-                  ↺ 기본
+                <span id="hudWindShiftBadge" class="text-amber-300 font-bold truncate" title="나침반을 드래그하거나 프리셋 버튼을 눌러 경기장 화면을 회전합니다">화면 정북 (0°)</span>
+              </div>
+              <div class="grid grid-cols-3 gap-1 mt-1">
+                <button id="btnMapRotHoriz" type="button" onclick="setMapRotationPreset('horizontal')" class="px-1 py-0.5 rounded bg-slate-800/80 hover:bg-cyan-900/70 text-slate-200 border border-slate-600/70 text-[10px] font-bold transition cursor-pointer" title="한강 경기장을 좌→우 수평 방향으로 보기">
+                  수평
+                </button>
+                <button id="btnMapRotVert" type="button" onclick="setMapRotationPreset('vertical')" class="px-1 py-0.5 rounded bg-slate-800/80 hover:bg-cyan-900/70 text-slate-200 border border-slate-600/70 text-[10px] font-bold transition cursor-pointer" title="Mark 1이 화면 위쪽으로 오도록 수직 정렬 보기">
+                  수직
+                </button>
+                <button id="btnMapRotNorth" type="button" onclick="setMapRotationPreset('north')" class="px-1 py-0.5 rounded bg-cyan-950/90 text-cyan-200 border border-cyan-400 text-[10px] font-black transition cursor-pointer shadow" title="정북(0°) 기본 방향으로 복원">
+                  정북
                 </button>
               </div>
             </div>

@@ -5,7 +5,6 @@
 
 const fs = require('fs');
 const path = require('path');
-const { getDistanceToLandObstacleM } = require('./hanRiverShore');
 
 const DEFAULT_GAME_MARKS = {
   rc:    { lat: 37.560687, lon: 126.882312, name: '🚢 RC 본부선 (Start/Finish)', code: 'HV6J+7W', color: '#38bdf8' },
@@ -26,26 +25,6 @@ class CourseContext {
       this.loadCustomMarks();
     }
     this.windDirection = this.calculateWindDirection();
-    this._baseLayout = this._captureBaseLayout(this.marks);
-  }
-
-  _captureBaseLayout(marks) {
-    const src = marks || this.marks;
-    const pivotLat = (src.mark1.lat + src.mark4.lat) / 2;
-    const pivotLon = (src.mark1.lon + src.mark4.lon) / 2;
-    const cosLat = Math.cos(pivotLat * Math.PI / 180) || 0.7927;
-    const baseWindDeg = this.calculateWindDirection();
-    const offsets = {};
-
-    for (const key of Object.keys(DEFAULT_GAME_MARKS)) {
-      const m = src[key] || DEFAULT_GAME_MARKS[key];
-      offsets[key] = {
-        dEastM: (m.lon - pivotLon) * 111000 * cosLat,
-        dNorthM: (m.lat - pivotLat) * 111000
-      };
-    }
-
-    return { pivotLat, pivotLon, cosLat, baseWindDeg, offsets };
   }
 
   calculateWindDirection() {
@@ -97,80 +76,8 @@ class CourseContext {
     this.marks[markKey].lat = latNum;
     this.marks[markKey].lon = lonNum;
     this.windDirection = this.calculateWindDirection();
-    this._baseLayout = this._captureBaseLayout(this.marks);
     this.saveCustomMarks();
     return true;
-  }
-
-  rotateCourse(targetWindDeg, options = {}) {
-    const raw = Number(targetWindDeg);
-    if (!Number.isFinite(raw)) return null;
-    const target = ((raw % 360) + 360) % 360;
-    const base = this._baseLayout || this._captureBaseLayout(this.marks);
-
-    const deltaRad = ((target - base.baseWindDeg) * Math.PI) / 180;
-    const cosD = Math.cos(deltaRad);
-    const sinD = Math.sin(deltaRad);
-
-    const rotated = {};
-    for (const key of Object.keys(DEFAULT_GAME_MARKS)) {
-      const off = base.offsets[key];
-      const rotEast = off.dEastM * cosD + off.dNorthM * sinD;
-      const rotNorth = -off.dEastM * sinD + off.dNorthM * cosD;
-      rotated[key] = {
-        lat: base.pivotLat + rotNorth / 111000,
-        lon: base.pivotLon + rotEast / (111000 * base.cosLat)
-      };
-    }
-
-    // Rigidly keep all 5 marks + 35m pre-start zone safely inside navigable Han River water
-    const minClearanceM = 65.0;
-    const downwindRad = (((target + 180) % 360) * Math.PI) / 180;
-    for (let pass = 0; pass < 6; pass++) {
-      const startMidLat = (rotated.rc.lat + rotated.pin.lat) / 2;
-      const startMidLon = (rotated.rc.lon + rotated.pin.lon) / 2;
-      const preStartPt = {
-        lat: startMidLat + (35.0 * Math.cos(downwindRad)) / 111000,
-        lon: startMidLon + (35.0 * Math.sin(downwindRad)) / (111000 * base.cosLat)
-      };
-      const testPoints = [rotated.rc, rotated.pin, rotated.mark1, rotated.mark2, rotated.mark4, preStartPt];
-
-      let worst = null;
-      for (const pt of testPoints) {
-        const obs = getDistanceToLandObstacleM(pt.lat, pt.lon);
-        if (!worst || obs.distM < worst.distM) {
-          worst = obs;
-        }
-      }
-      if (!worst || worst.distM >= minClearanceM) break;
-
-      const shiftM = (minClearanceM - worst.distM) + 2.0;
-      const dLat = (worst.normal.ny * shiftM) / 111000;
-      const dLon = (worst.normal.nx * shiftM) / (111000 * base.cosLat);
-      for (const key of Object.keys(rotated)) {
-        rotated[key].lat += dLat;
-        rotated[key].lon += dLon;
-      }
-    }
-
-    for (const key of Object.keys(rotated)) {
-      this.marks[key].lat = Number(rotated[key].lat.toFixed(6));
-      this.marks[key].lon = Number(rotated[key].lon.toFixed(6));
-    }
-
-    this.windDirection = this.calculateWindDirection();
-    if (options.persist !== false) {
-      this.saveCustomMarks();
-    }
-    return { marks: this.marks, windDirection: this.windDirection };
-  }
-
-  resetDefaultMarks() {
-    this.marks = JSON.parse(JSON.stringify(DEFAULT_GAME_MARKS));
-    this.windDirection = this.calculateWindDirection();
-    this._baseLayout = this._captureBaseLayout(this.marks);
-    this.saveCustomMarks();
-    return { marks: this.marks, windDirection: this.windDirection };
   }
 
   setWindSpeed(speedKnots) {

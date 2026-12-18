@@ -348,11 +348,13 @@ function getGameBoatMarkerHtml(p) {
 
   return `
     <div class="relative flex items-center justify-center pointer-events-auto cursor-pointer" onclick="inspectGamePlayer('${p.id}')">
-      ${badgeHtml}
       ${getGameBoatSvg(p)}
-      <div class="absolute left-6 -top-3 px-2 py-0.5 rounded-full border text-[10px] font-extrabold text-white whitespace-nowrap shadow-xl flex items-center space-x-1.5 z-40 pointer-events-none backdrop-blur-[2px] overlay-text-shadow" style="border-color: ${borderColor}; ${pillExtraStyle}">
-        <span class="w-2 h-2 rounded-full ${p.isDemoGhost ? '' : 'animate-pulse'}" style="background-color: ${dotColor};"></span>
-        <span class="text-white font-extrabold tracking-tight">${labelText}</span>
+      <div class="absolute inset-0 pointer-events-none map-upright-center">
+        ${badgeHtml}
+        <div class="absolute left-6 -top-3 px-2 py-0.5 rounded-full border text-[10px] font-extrabold text-white whitespace-nowrap shadow-xl flex items-center space-x-1.5 z-40 pointer-events-none backdrop-blur-[2px] overlay-text-shadow" style="border-color: ${borderColor}; ${pillExtraStyle}">
+          <span class="w-2 h-2 rounded-full ${p.isDemoGhost ? '' : 'animate-pulse'}" style="background-color: ${dotColor};"></span>
+          <span class="text-white font-extrabold tracking-tight">${labelText}</span>
+        </div>
       </div>
     </div>
   `;
@@ -402,10 +404,12 @@ function getHangangBusMarkerHtml(bus, width = 36, height = 66) {
   return `
     <div class="relative flex items-center justify-center pointer-events-auto cursor-pointer">
       ${getHangangBusSvg(bus, width, height)}
-      <div class="absolute -top-10 left-1/2 -translate-x-1/2 px-2.5 py-1 rounded-xl bg-gradient-to-r from-blue-950/35 via-sky-900/35 to-indigo-950/35 border-2 border-cyan-400/75 text-[11px] font-black text-white whitespace-nowrap shadow-2xl backdrop-blur-[2px] overlay-text-shadow flex items-center space-x-1.5 z-50 pointer-events-none">
-        <span class="text-xs">🚌</span>
-        <span class="text-cyan-300 font-extrabold">${bus.name}</span>
-        <span class="text-white">(${bus.destination}행 ${bus.speedKnots ? bus.speedKnots.toFixed(1) : '17.6'}k)</span>
+      <div class="absolute inset-0 pointer-events-none map-upright-center">
+        <div class="absolute -top-10 left-1/2 -translate-x-1/2 px-2.5 py-1 rounded-xl bg-gradient-to-r from-blue-950/35 via-sky-900/35 to-indigo-950/35 border-2 border-cyan-400/75 text-[11px] font-black text-white whitespace-nowrap shadow-2xl backdrop-blur-[2px] overlay-text-shadow flex items-center space-x-1.5 z-50 pointer-events-none">
+          <span class="text-xs">🚌</span>
+          <span class="text-cyan-300 font-extrabold">${bus.name}</span>
+          <span class="text-white">(${bus.destination}행 ${bus.speedKnots ? bus.speedKnots.toFixed(1) : '17.6'}k)</span>
+        </div>
       </div>
     </div>
   `;

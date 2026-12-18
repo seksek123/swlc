@@ -126,7 +126,7 @@ function applyAccessPermissions() {
     }
   }
 
-  ['btnGameStart', 'btnGameReset', 'btnGameCourseL1', 'btnGameCourseL2', 'gameTrailBtn', 'trailToggleBtn', 'windAdjustBtn', 'windAdjustPill', 'btnDemoMode', 'btnResetCourseDir'].forEach(id => {
+  ['btnGameStart', 'btnGameReset', 'btnGameCourseL1', 'btnGameCourseL2', 'gameTrailBtn', 'trailToggleBtn', 'windAdjustBtn', 'windAdjustPill', 'btnDemoMode'].forEach(id => {
     const el = document.getElementById(id);
     if (!el) return;
     if (!canAdmin) {
@@ -657,11 +657,9 @@ function connect() {
       } else if (msg.type === 'TRAIL_MODE_UPDATE' && msg.data && msg.data.isFullTrailMode !== undefined) {
         setTrailMode(msg.data.isFullTrailMode, false);
       } else if (msg.type === 'MARKS_UPDATED' && msg.marks) {
-        if (typeof isDraggingCompass === 'undefined' || !isDraggingCompass) {
-          renderMarks(msg.marks);
-          recomputeWindVectors();
-          drawGameCourseGuideLine();
-        }
+        renderMarks(msg.marks);
+        recomputeWindVectors();
+        drawGameCourseGuideLine();
       }
     } catch (_) {}
   };
