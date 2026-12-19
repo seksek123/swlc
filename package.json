@@ -1,6 +1,6 @@
 {
   "name": "swlc",
-  "version": "0.2.4",
+  "version": "0.2.5",
   "description": "SWLC Real-time Multiplayer Yacht Racing Game",
   "main": "server.js",
   "scripts": {

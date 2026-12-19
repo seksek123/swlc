@@ -144,7 +144,7 @@ function updateGameControlsUI(status) {
       startBtn.className = 'px-4 py-1.5 bg-gradient-to-r from-rose-600 to-red-600 hover:from-rose-500 hover:to-red-500 text-white font-black text-xs md:text-sm rounded-lg shadow-lg shadow-rose-950/60 transition flex items-center space-x-1.5 active:scale-95 cursor-pointer whitespace-nowrap';
     }
     if (startIcon) startIcon.className = 'fa-solid fa-stop text-white text-xs';
-    if (startText) startText.textContent = '게임 Stop (정지)';
+    if (startText) startText.textContent = '게임 Stop';
     if (resetBtn) {
       resetBtn.disabled = true;
       resetBtn.className = 'px-3 py-1.5 bg-slate-900 text-slate-500 border border-slate-800 rounded-md text-xs font-bold transition flex items-center space-x-1 opacity-40 cursor-not-allowed pointer-events-none whitespace-nowrap';
@@ -154,7 +154,7 @@ function updateGameControlsUI(status) {
       startBtn.className = 'px-4 py-1.5 bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 font-black text-xs md:text-sm rounded-lg shadow-lg shadow-emerald-950/60 transition flex items-center space-x-1.5 active:scale-95 cursor-pointer whitespace-nowrap';
     }
     if (startIcon) startIcon.className = 'fa-solid fa-play text-slate-950 text-xs';
-    if (startText) startText.textContent = '게임 Start (30초 카운트)';
+    if (startText) startText.textContent = '게임 Start';
     if (resetBtn) {
       resetBtn.disabled = !canAdmin;
       resetBtn.className = 'px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-white border border-slate-700 rounded-md text-xs font-bold transition flex items-center space-x-1 active:scale-95 cursor-pointer whitespace-nowrap';

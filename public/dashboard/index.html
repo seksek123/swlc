@@ -33,11 +33,11 @@
       </div>
       <div class="flex items-center space-x-1.5 min-w-0">
         <span class="text-sm font-black tracking-tight text-white whitespace-nowrap">서울수상레포츠센터</span>
-        <span class="bg-purple-500/20 text-purple-300 text-[10px] font-extrabold px-1.5 py-0.5 rounded border border-purple-500/40 tracking-wider uppercase whitespace-nowrap hidden sm:inline-block">YACHT GAME</span>
+        <span class="bg-purple-500/20 text-purple-300 text-[10px] font-extrabold px-1.5 py-0.5 rounded border border-purple-500/40 tracking-wider uppercase whitespace-nowrap hidden min-[1800px]:inline-block">YACHT GAME</span>
         <span id="gameVersionBadge" class="bg-slate-900 text-cyan-300 text-[10px] font-mono font-bold px-1.5 py-0.5 rounded border border-slate-700 whitespace-nowrap">v0.0.1</span>
         <span id="accessModeBadge" class="text-[10px] font-black px-2 py-0.5 rounded bg-emerald-950/80 text-emerald-300 border border-emerald-600/70 whitespace-nowrap flex items-center shadow">
           <i id="accessModeIcon" class="fa-solid fa-shield-halved mr-1 text-emerald-400"></i>
-          <span id="accessModeText">운영자 모드</span>
+          <span id="accessModeText" class="hidden min-[1440px]:inline">운영자 모드</span>
         </span>
         <button id="btnAdminAuth" type="button" onclick="handleAdminAuthButtonClick()" class="hidden text-[10px] font-black px-2 py-0.5 rounded bg-cyan-950/85 hover:bg-cyan-800/90 text-cyan-200 hover:text-white border border-cyan-500/70 whitespace-nowrap flex items-center gap-1 transition cursor-pointer shadow" title="원격 운영자 PIN(ADMIN_KEY) 인증">
           <i id="btnAdminAuthIcon" class="fa-solid fa-key text-cyan-300"></i>
@@ -46,7 +46,7 @@
         <span id="gamePlayerCountBadge" class="text-xs font-extrabold px-2 py-0.5 rounded-md bg-slate-800 text-cyan-300 border border-slate-700 whitespace-nowrap">
           👥 참여자 0명
         </span>
-        <span id="gameStatusIndicator" class="text-xs font-bold text-amber-300 font-mono hidden xl:inline truncate max-w-[220px]">
+        <span id="gameStatusIndicator" class="text-xs font-bold text-amber-300 font-mono hidden min-[1800px]:inline truncate max-w-[220px]">
           대기: 출발선 30m 후방
         </span>
       </div>
@@ -67,7 +67,7 @@
       <!-- Primary Start / Stop Button -->
       <button id="btnGameStart" onclick="handleGameStartStopToggle()" class="px-4 py-1.5 bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 font-black text-xs md:text-sm rounded-lg shadow-lg shadow-emerald-950/60 transition flex items-center space-x-1.5 active:scale-95 cursor-pointer whitespace-nowrap" title="30초 카운트다운 후 레이스 시작">
         <i id="btnGameStartIcon" class="fa-solid fa-play text-slate-950 text-xs"></i>
-        <span id="btnGameStartText">게임 Start (30초 카운트)</span>
+        <span id="btnGameStartText">게임 Start</span>
       </button>
 
       <!-- Reset Button -->
@@ -84,45 +84,31 @@
     </div>
 
     <!-- Right: Wind Adjuster, Remote Join QR, Map View Switch -->
+    <!-- (풍속 조절·위성뷰·입장 QR은 경기장 위 풍향 HUD / 위성뷰 버튼 / QR 카드와 중복되어 상단 바에서 제거) -->
     <div class="flex items-center space-x-1.5 flex-shrink-0">
-      <div id="windAdjustPill" onclick="cycleWindSpeed()" class="hidden sm:flex items-center space-x-1.5 bg-slate-900/90 hover:bg-slate-800 border border-cyan-800/60 hover:border-cyan-500/80 px-2.5 py-1 rounded-md text-xs cursor-pointer transition shadow-sm" title="클릭 시 풍속 6~25kts 순환 조절">
-        <i class="fa-solid fa-wind text-cyan-400 text-xs"></i>
-        <span id="windDisplay" class="font-mono text-cyan-300 font-bold whitespace-nowrap">317° 25.0k</span>
-      </div>
-
       <a href="/remote" target="_blank" class="px-2.5 py-1 bg-slate-800/90 hover:bg-slate-700 text-purple-300 hover:text-white border border-purple-500/60 rounded-md text-xs font-bold transition flex items-center space-x-1 whitespace-nowrap shadow-sm" title="플레이어 리모콘 화면 새 창으로 열기">
         <i class="fa-solid fa-mobile-screen text-yellow-300 text-xs"></i>
-        <span>리모콘</span>
+        <span class="hidden xl:inline">리모콘</span>
       </a>
 
       <button id="btnHowToPlay" onclick="openHowToPlayModal()" class="px-2.5 py-1 bg-emerald-950/80 hover:bg-emerald-800/80 text-emerald-200 hover:text-white border border-emerald-500/60 rounded-md text-xs font-bold transition flex items-center space-x-1 whitespace-nowrap shadow-sm" title="리모콘 조종 및 요트 게임 방법 보기">
         <i class="fa-solid fa-circle-question text-emerald-300 text-xs"></i>
-        <span>게임방법</span>
+        <span class="hidden xl:inline">게임방법</span>
       </button>
 
       <button id="btnDemoMode" onclick="toggleDemoMode()" class="px-2.5 py-1 bg-cyan-950/85 hover:bg-cyan-800/90 text-cyan-200 hover:text-white border border-cyan-400/70 rounded-md text-xs font-bold transition flex items-center space-x-1 whitespace-nowrap shadow-sm" title="L1 코스 가상 요트 3척 데모 경기 (리모콘 1:1 연동 시연)">
         <i class="fa-solid fa-clapperboard text-cyan-300 text-xs"></i>
-        <span id="btnDemoModeLabel">데모모드</span>
+        <span id="btnDemoModeLabel" class="hidden xl:inline">데모모드</span>
       </button>
 
       <button id="btnCoachBriefing" onclick="openCoachBriefingModal()" class="hidden sm:flex px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-600/70 rounded-md text-xs font-bold transition items-center space-x-1 whitespace-nowrap" title="참가 선박별 수석 요트 지도자 경기 브리핑 보기">
         <i class="fa-solid fa-clipboard-list text-cyan-300 text-xs"></i>
-        <span>경기 브리핑</span>
-      </button>
-
-      <button onclick="toggleQrHubCollapse(false)" class="hidden sm:flex px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-amber-300 hover:text-white border border-amber-500/50 rounded-md text-xs font-bold transition items-center space-x-1 whitespace-nowrap" title="플레이어 입장용 QR 코드 보기">
-        <i class="fa-solid fa-qrcode text-amber-300 text-xs"></i>
-        <span>입장 QR</span>
-      </button>
-
-      <button id="mapModeToggleBtn" onclick="toggleMapMode()" class="px-2.5 py-1 bg-slate-800/90 hover:bg-slate-700 text-cyan-300 hover:text-white border border-slate-700 hover:border-cyan-500/60 rounded-md text-xs font-semibold transition flex items-center space-x-1 whitespace-nowrap shadow-sm" title="지도 모드 변경 (위성뷰 ↔ 일반 지도뷰)">
-        <i id="mapModeToggleIcon" class="fa-solid fa-satellite text-cyan-400 text-xs"></i>
-        <span id="mapModeToggleLabel">위성뷰</span>
+        <span class="hidden xl:inline">브리핑</span>
       </button>
 
       <button id="btnFullscreen" type="button" onclick="toggleFullscreenMode()" class="px-2.5 py-1 bg-slate-800/90 hover:bg-slate-700 text-sky-200 hover:text-white border border-sky-500/60 rounded-md text-xs font-bold transition flex items-center space-x-1 whitespace-nowrap shadow-sm" title="경기장 전체화면 보기 (ESC로 종료)">
         <i id="btnFullscreenIcon" class="fa-solid fa-expand text-sky-300 text-xs"></i>
-        <span id="btnFullscreenLabel">전체화면</span>
+        <span id="btnFullscreenLabel" class="hidden xl:inline">전체화면</span>
       </button>
     </div>
   </header>
