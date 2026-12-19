@@ -119,6 +119,11 @@
         <i id="mapModeToggleIcon" class="fa-solid fa-satellite text-cyan-400 text-xs"></i>
         <span id="mapModeToggleLabel">위성뷰</span>
       </button>
+
+      <button id="btnFullscreen" type="button" onclick="toggleFullscreenMode()" class="px-2.5 py-1 bg-slate-800/90 hover:bg-slate-700 text-sky-200 hover:text-white border border-sky-500/60 rounded-md text-xs font-bold transition flex items-center space-x-1 whitespace-nowrap shadow-sm" title="경기장 전체화면 보기 (ESC로 종료)">
+        <i id="btnFullscreenIcon" class="fa-solid fa-expand text-sky-300 text-xs"></i>
+        <span id="btnFullscreenLabel">전체화면</span>
+      </button>
     </div>
   </header>
 
@@ -129,6 +134,12 @@
     <div id="mapViewport" class="relative w-full h-full overflow-hidden bg-slate-950 z-0">
       <div id="map" class="bg-slate-950"></div>
     </div>
+
+    <!-- Fullscreen Exit Hint (visible only in body.fs-mode) -->
+    <button id="fullscreenExitHint" type="button" onclick="exitFullscreenMode()" title="전체화면 종료 (ESC)">
+      <i class="fa-solid fa-compress"></i>
+      <span><kbd>ESC</kbd> 전체화면 종료</span>
+    </button>
 
     <!-- Top Center Game Clock & Neon Countdown / Elapsed Timer (Transparent Glass) -->
     <div id="officialClockContainer" class="absolute top-3 left-1/2 -translate-x-1/2 z-20 flex flex-col items-center pointer-events-none transition-all duration-200">
@@ -1023,5 +1034,6 @@
   <script src="/dashboard/js/04-init.js"></script>
   <script src="/dashboard/js/05-how-to-play.js"></script>
   <script src="/dashboard/js/06-demo-mode.js"></script>
+  <script src="/dashboard/js/07-fullscreen.js"></script>
 </body>
 </html>

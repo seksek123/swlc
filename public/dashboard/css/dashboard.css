@@ -404,3 +404,42 @@
     }
     .tut-slider-main::-webkit-slider-thumb { background: #818cf8; }
     .tut-slider-jib::-webkit-slider-thumb { background: #34d399; }
+
+    /* ===== Fullscreen Mode (07-fullscreen.js) — 상단 바 숨김 + ESC 종료 안내 ===== */
+    body.fs-mode > header { display: none !important; }
+    body.fs-mode #mobileBottomNav { display: none !important; }
+    #fullscreenExitHint {
+      display: none;
+      position: fixed;
+      left: 50%;
+      bottom: 16px;
+      transform: translateX(-50%);
+      z-index: 45;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 14px;
+      border-radius: 9999px;
+      border: 1px solid rgba(56, 189, 248, 0.55);
+      background: rgba(2, 6, 23, 0.45);
+      color: #e0f2fe;
+      font-size: 12px;
+      font-weight: 800;
+      text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+      cursor: pointer;
+      transition: opacity 0.6s ease;
+      opacity: 1;
+    }
+    #fullscreenExitHint kbd {
+      font-family: ui-monospace, monospace;
+      font-size: 11px;
+      padding: 1px 6px;
+      margin-right: 2px;
+      border-radius: 4px;
+      border: 1px solid rgba(148, 163, 184, 0.7);
+      background: rgba(15, 23, 42, 0.7);
+      color: #fde68a;
+    }
+    body.fs-mode #fullscreenExitHint { display: inline-flex; }
+    #fullscreenExitHint.fs-hint-dim { opacity: 0.18; }
+    #fullscreenExitHint:hover { opacity: 1; }

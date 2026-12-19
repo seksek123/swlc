@@ -1197,7 +1197,7 @@ function testDashboardAndRemoteHygiene() {
   const dashHtml = fs.readFileSync(path.join(ROOT_DIR, 'public/dashboard/index.html'), 'utf8');
   const dashCss = fs.readFileSync(path.join(ROOT_DIR, 'public/dashboard/css/dashboard.css'), 'utf8');
   const remoteHtml = fs.readFileSync(path.join(ROOT_DIR, 'public/remote/index.html'), 'utf8');
-  const jsFiles = ['01-map-and-bridges.js', '02-game-render.js', '03-qr-and-ws.js', '04-init.js', '05-how-to-play.js', '06-demo-mode.js'];
+  const jsFiles = ['01-map-and-bridges.js', '02-game-render.js', '03-qr-and-ws.js', '04-init.js', '05-how-to-play.js', '06-demo-mode.js', '07-fullscreen.js'];
 
   // 1. Zero non-game UI remnants in dashboard
   const forbiddenUiTokens = [
@@ -1346,6 +1346,23 @@ function testDashboardAndRemoteHygiene() {
     combinedJs.includes('clearAdminAuth') &&
     combinedJs.includes('handleAdminAuthButtonClick'),
     'Dashboard must include remote ADMIN_KEY PIN modal and access helper functions'
+  );
+
+  // Fullscreen mode: header button + ESC exit (native fullscreenchange + pseudo-fullscreen keydown)
+  assert.ok(
+    dashHtml.includes('id="btnFullscreen"') &&
+    dashHtml.includes('onclick="toggleFullscreenMode()"') &&
+    dashHtml.includes('id="fullscreenExitHint"') &&
+    dashHtml.includes('/dashboard/js/07-fullscreen.js') &&
+    /function toggleFullscreenMode\s*\(/.test(combinedJs) &&
+    /function exitFullscreenMode\s*\(/.test(combinedJs) &&
+    combinedJs.includes('requestFullscreen') &&
+    combinedJs.includes("addEventListener('fullscreenchange'") &&
+    combinedJs.includes("e.key !== 'Escape'") &&
+    combinedJs.includes('syncRotatedMapSize(true)') &&
+    dashCss.includes('body.fs-mode > header') &&
+    dashCss.includes('body.fs-mode #fullscreenExitHint'),
+    'Dashboard must provide fullscreen mode (hide top bar) with ESC exit and map resize sync'
   );
 
   assert.ok(
